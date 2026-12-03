@@ -6,7 +6,8 @@ import { ArrowLeft, ChevronRight, CircleAlert, Radio, Star, type LucideIcon } fr
 import { useTransit } from '../data/state';
 import type { Departure, Route } from '../data/network';
 import { clock } from '../data/time';
-import { displayFont, lineColors, radius, routeTone, spacing, stroke, useColors } from './theme';
+import { displayFont, radius, routeTone, spacing, stroke, useColors } from './theme';
+import { badgeColors } from './palette';
 import { usePressBounce } from './motion';
 
 type TextKind = 'title' | 'heading' | 'body' | 'small' | 'caption';
@@ -106,11 +107,18 @@ export function Chip({ children, pressed, onPress, tone }: {
     : <View style={[styles.chip, { backgroundColor }]}><Type kind="caption" style={{ color }}>{children}</Type></View>;
 }
 
-export function Badge({ line, fallback }: { line?: Route; fallback?: string }) {
-  const c = lineColors(line?.color);
-  const theme = useColors();
-  return <View style={[styles.badge, { backgroundColor: c.backgroundColor, borderColor: theme.border }]}>
-    <Type kind="body" style={{ color: c.color, fontWeight: '800', textAlign: 'center' }}>{line?.name || fallback || '–'}</Type>
+export function Badge({ line, fallback, compact = false, label }: { line?: Route; fallback?: string; compact?: boolean; label?: string }) {
+  const name = line?.name || fallback || '–';
+  const c = badgeColors(name, line?.color, line?.textColor, compact);
+  const tram = line ? line.mode === 0 : /^[ABC]$/.test(name);
+  const express = /^E\d+$/i.test(name);
+  return <View accessible accessibilityLabel={label || `Ligne ${name}`} style={[styles.badge, tram ? styles.tramBadge : styles.busBadge,
+    compact && (tram ? styles.compactTram : styles.compactBus), { backgroundColor: c.backgroundColor }]}>
+    {express ? <View style={[styles.expressBars, compact && styles.compactBars]}>
+      {[1, 0, 1].map((long, index) => <View key={index} style={{ backgroundColor: c.color,
+        width: compact ? (long ? 6 : 5) : (long ? 10 : 8), height: compact ? 1.4 : 2.2 }} />)}
+    </View> : null}
+    <Type style={[styles.badgeText, compact && styles.compactText, { color: c.color }]}>{express ? name.slice(1) : name}</Type>
   </View>;
 }
 
@@ -198,7 +206,15 @@ const styles = StyleSheet.create({
   icon: { width: 44, height: 44, borderRadius: radius.pill, borderWidth: stroke.border, alignItems: 'center', justifyContent: 'center' },
   button: { minHeight: 51, borderRadius: radius.field, borderWidth: stroke.border, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 11, gap: 10 },
   chip: { alignSelf: 'flex-start', flexShrink: 0, borderRadius: radius.pill, paddingVertical: 5, paddingHorizontal: 10, justifyContent: 'center' },
-  badge: { minWidth: 42, minHeight: 38, borderRadius: 12, borderWidth: 2, justifyContent: 'center', paddingVertical: 5, paddingHorizontal: 7 },
+  badge: { minWidth: 41, minHeight: 39, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 6, paddingVertical: 3 },
+  tramBadge: { borderRadius: 5 },
+  busBadge: { borderRadius: 19, borderTopLeftRadius: 1 },
+  compactTram: { minWidth: 22, minHeight: 22, borderRadius: 3, paddingVertical: 1, paddingHorizontal: 3 },
+  compactBus: { minWidth: 24, minHeight: 21, borderRadius: 10, borderTopLeftRadius: 1, paddingVertical: 1, paddingHorizontal: 4 },
+  badgeText: { fontFamily: displayFont, fontSize: 22, fontWeight: '400', textAlign: 'center', letterSpacing: -.3 },
+  compactText: { fontSize: 12, letterSpacing: 0 },
+  expressBars: { gap: 1.5, transform: [{ skewX: '-13deg' }] },
+  compactBars: { gap: 1 },
   field: { minHeight: 52, borderWidth: stroke.border, borderRadius: radius.field, flexDirection: 'row', gap: 10, alignItems: 'center', paddingHorizontal: 14 },
   input: { flex: 1, minHeight: 50, paddingVertical: 8, fontSize: 16 },
   row: { minHeight: 65, paddingVertical: 11, paddingHorizontal: 13, flexDirection: 'row', gap: 11, alignItems: 'center' },

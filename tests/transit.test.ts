@@ -8,8 +8,8 @@ import { departures, metadata, platformServices, routes, searchStops, type Conne
 import { decodeFeed, getNotices, isFresh, noticeState, predictions } from '../src/data/realtime';
 import descriptor from '../src/data/gtfs-realtime-schema.json';
 import { clock, localDeparture, serviceDays } from '../src/data/time';
-import { stationFeatures, stationFrame } from '../src/data/station-plan';
-import { contrast, lineColors, routeTone } from '../src/ui/palette';
+import { cityBackdropFeatures, stationFeatures, stationFrame } from '../src/data/station-plan';
+import { badgeColors, contrast, routeTone } from '../src/ui/palette';
 
 const feedType = Root.fromJSON(descriptor).lookupType('transit_realtime.FeedMessage');
 
@@ -126,13 +126,19 @@ test('les bases embarquées donnent des départs et un itinéraire sur le résea
     const allRoutes = await routes(db);
     assert.deepEqual(allRoutes.filter((r) => r.mode === 0).map((r) => r.name), ['A', 'B', 'C']);
     for (const route of allRoutes) {
-      const badge = lineColors(route.color);
+      const badge = badgeColors(route.name, route.color, route.textColor, true);
+      const largeBadge = badgeColors(route.name, route.color, route.textColor);
       const day = routeTone(route.color);
       const night = routeTone(route.color, true);
       assert.ok(contrast(badge.backgroundColor, badge.color) >= 4.5);
+      assert.ok(contrast(largeBadge.backgroundColor, largeBadge.color) >= 3);
       assert.ok(contrast(day.fill, day.ink) >= 4.5 && contrast(day.soft, '#150B24') >= 4.5 && contrast(night.soft, '#FFF8EC') >= 4.5);
     }
     assert.equal(new Set(allRoutes.filter((r) => r.mode === 0).map((r) => routeTone(r.color).fill)).size, 3);
+    assert.deepEqual(badgeColors('A', 'E30613', 'FFFFFF'), { backgroundColor: '#E40327', color: '#FFFFFF' });
+    const city = await cityBackdropFeatures(reader(graph));
+    assert.ok(city.some((feature) => feature.kind === 'water' && feature.name?.includes('Maine')));
+    assert.ok(city.some((feature) => feature.kind === 'avenue' && feature.name?.includes('Maréchal Foch')));
     const foch = await platformServices(db, ['1FMBL', '2FMBL']);
     assert.ok(foch.some((service) => service.stop === '1FMBL' && service.route === 'C' && service.terminus === 'Roseraie'));
     assert.ok(foch.some((service) => service.stop === '2FMBL' && service.route === 'C' && service.terminus === 'Belle-Beille Campus'));

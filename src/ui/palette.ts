@@ -25,9 +25,11 @@ function inkOn(background: string, light: string, dark: string) {
   return contrast(background, dark) >= contrast(background, light) ? dark : light;
 }
 
-export function lineColors(value?: string | null) {
-  const backgroundColor = `#${routeHex(value)}`;
-  return { backgroundColor, color: inkOn(backgroundColor, '#FFFFFF', '#000000') };
+export function badgeColors(name: string, value?: string | null, preferredText?: string | null, compact = false) {
+  const backgroundColor = `#${name === 'A' ? 'E40327' : routeHex(value)}`;
+  const whiteOrBlack = inkOn(backgroundColor, '#FFFFFF', '#000000');
+  const preferred = preferredText && /^[A-Fa-f0-9]{6}$/.test(preferredText) ? `#${preferredText}` : '#FFFFFF';
+  return { backgroundColor, color: contrast(backgroundColor, preferred) >= (compact ? 4.5 : 3) ? preferred : whiteOrBlack };
 }
 
 export function routeTone(value?: string | null, dark = false) {

@@ -20,7 +20,7 @@ import { useTransit } from '../data/state';
 import { stationFeatures, stationFrame } from '../data/station-plan';
 import { clock, nowSeconds } from '../data/time';
 import { Badge, Button, IconButton, Loading, Type, Warning } from '../ui/components';
-import { lineColors, routeTone, stroke, useColors } from '../ui/theme';
+import { routeTone, stroke, useColors } from '../ui/theme';
 import { StationPlan } from '../ui/StationPlan';
 import { TransitMap } from '../ui/TransitMap';
 import { BounceIn, useReducedMotion } from '../ui/motion';
@@ -266,12 +266,9 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
             const others = [...new Set(bay.services.map((item) => item.route))].filter((id) => !matching.includes(id));
             const badges = (ids: string[]) => ids.map((id) => {
               const route = d.lineById.get(id);
-              const color = lineColors(route?.color);
               const destinations = [...new Set(bay.services.filter((item) => item.route === id).flatMap((item) => item.terminus ? [item.terminus] : []))];
               const label = [`Ligne ${route?.name ?? id}`, ...destinations].join(', ');
-              return <View key={id} accessible accessibilityLabel={label} style={[styles.miniBadge, { backgroundColor: color.backgroundColor }]}>
-                <Type kind="caption" style={{ color: color.color }}>{route?.name ?? id}</Type>
-              </View>;
+              return <Badge key={id} line={route} fallback={id} compact label={label} />;
             });
             return <View key={bay.id} style={[styles.bay, { backgroundColor: selected ? c.lime : c.sunken }]}>
               <View style={styles.bayHead}>
@@ -468,7 +465,6 @@ const styles = StyleSheet.create({
   bayHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   bayLabel: { flex: 1, minWidth: 0, fontWeight: '700' },
   bayRoutes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, maxWidth: '100%' },
-  miniBadge: { paddingHorizontal: 6, paddingVertical: 2, minWidth: 22, alignItems: 'center', borderRadius: 6 },
   waiting: { flex: 1, justifyContent: 'space-between', padding: 16 },
   waitMain: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
   timer: { width: '100%', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 23, borderRadius: 30, borderWidth: stroke.border, gap: 9 },

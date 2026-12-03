@@ -3,6 +3,8 @@ import type { Point, Reader } from './network';
 export type PlanKind = 'green' | 'water' | 'building' | 'street' | 'avenue' | 'trail' | 'rail' | 'platform' | 'shelter' | 'crossing';
 export type PlanFeature = { id: number; kind: PlanKind; area: number; name: string | null; points: Point[] };
 
+export const cityBackdropCenter = { lon: -.557, lat: 47.474 };
+
 export function stationFrame(selected: Point, bays: Point[] = []) {
   const stops = [selected, ...bays];
   const lons = stops.map((stop) => stop.lon);
@@ -17,14 +19,13 @@ export function stationFrame(selected: Point, bays: Point[] = []) {
   };
 }
 
-export async function stationFeatures(db: Reader, { center, lonScale, halfWidth, halfHeight }: ReturnType<typeof stationFrame>) {
-  const reach = 2.4 * Math.max(halfWidth, halfHeight);
-  const metersX = reach / lonScale;
-  const metersY = reach / 111_195;
+async function mapFeatures(db: Reader, center: Point, width: number, height: number, detail: 'station' | 'city') {
+  const cityLayers = `AND (kind IN ('water', 'avenue') OR (kind IN ('street', 'green') AND name IS NOT NULL))`;
   const features = await db.all<Omit<PlanFeature, 'points'> & { geometry: string }>(`
     SELECT id, kind, area, name, geometry FROM station_feature
     WHERE west <= ? AND east >= ? AND south <= ? AND north >= ?
-  `, [center.lon + metersX, center.lon - metersX, center.lat + metersY, center.lat - metersY]);
+    ${detail === 'city' ? cityLayers : ''}
+  `, [center.lon + width, center.lon - width, center.lat + height, center.lat - height]);
   return features.map(({ geometry, ...feature }) => {
     const deltas = JSON.parse(geometry) as number[];
     const points: Point[] = [];
@@ -37,4 +38,13 @@ export async function stationFeatures(db: Reader, { center, lonScale, halfWidth,
     }
     return { ...feature, points };
   });
+}
+
+export function stationFeatures(db: Reader, { center, lonScale, halfWidth, halfHeight }: ReturnType<typeof stationFrame>) {
+  const reach = 2.4 * Math.max(halfWidth, halfHeight);
+  return mapFeatures(db, center, reach / lonScale, reach / 111_195, 'station');
+}
+
+export function cityBackdropFeatures(db: Reader) {
+  return mapFeatures(db, cityBackdropCenter, .019, .008, 'city');
 }

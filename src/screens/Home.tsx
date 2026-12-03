@@ -6,11 +6,13 @@ import { angers, around, departures, getStop, groupStops, hasDate, meters, shape
 import { isFresh, liveVehicles, noticeState } from '../data/realtime';
 import { useTransit } from '../data/state';
 import { useFollow } from '../data/follow-state';
+import { cityBackdropFeatures } from '../data/station-plan';
 import { compactDate, parisDate } from '../data/time';
 import { Badge, Button, Card, Chip, Departures, Empty, IconButton, Loading, NetworkError, Row, Screen, Section, Type, Warning } from '../ui/components';
 import { routeTone, stroke, useColors } from '../ui/theme';
 import { TransitMap } from '../ui/TransitMap';
 import { BounceIn, useReducedMotion } from '../ui/motion';
+import { CityBackdrop } from '../ui/CityBackdrop';
 import { linePage, stopPage, useQuery } from './shared';
 
 export function Home() {
@@ -18,6 +20,7 @@ export function Home() {
   const { session } = useFollow();
   const c = useColors();
   const reduced = useReducedMotion();
+  const { value: backdrop } = useQuery(() => d.walking && cityBackdropFeatures(d.walking), [d.walking]);
   const center = d.position && meters(d.position, angers) < 34_000 ? d.position : angers;
   const { value: nearby } = useQuery(() => d.network && around(d.network.reader, center, 2400), [d.network, center.lat, center.lon]);
   const { value: favorites } = useQuery(() => d.network && Promise.all(d.prefs.stops.map((id) => getStop(d.network!.reader, id))),
@@ -61,9 +64,9 @@ export function Home() {
     </View>
 
     <BounceIn identity="home" reduced={reduced} style={[styles.hero, { backgroundColor: c.hero, borderColor: c.border }]}>
-      <View style={styles.poster}>
-        <Image source={require('../../assets/angers-affiche.png')} accessible={false} resizeMode="cover" style={styles.art} />
-        <Type kind="title" accessibilityRole="header" style={[styles.heroTitle, { color: c.heroText }]}>{'Angers,\non bouge ?'}</Type>
+      <View style={[styles.poster, { backgroundColor: c.dark ? '#2E2043' : '#F0E7F7' }]}>
+        <CityBackdrop features={backdrop} />
+        <Type kind="title" accessibilityRole="header" style={[styles.heroTitle, { color: c.ink }]}>{'Angers,\non bouge ?'}</Type>
       </View>
       <View style={styles.heroActions}>
         <Button title="Chercher un itinéraire" icon={ArrowRight} trailing primary onPress={() => router.push('/journey')} />
@@ -120,10 +123,8 @@ const styles = StyleSheet.create({
   logo: { width: 49, height: 49, borderRadius: 16 },
   flex: { flex: 1, minWidth: 0 },
   hero: { borderRadius: 27, borderWidth: 3.5, overflow: 'hidden' },
-  poster: { minHeight: 208, aspectRatio: 1.54, justifyContent: 'flex-start' },
-  art: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
-  heroTitle: { position: 'relative', zIndex: 1, marginHorizontal: 17, marginTop: 17, fontSize: 41, lineHeight: 39, letterSpacing: -1.65,
-    textShadowColor: '#241039', textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 1 },
+  poster: { minHeight: 178, aspectRatio: 1.92, justifyContent: 'center', paddingBottom: 13 },
+  heroTitle: { position: 'relative', zIndex: 1, marginHorizontal: 17, marginVertical: 22, fontSize: 43, lineHeight: 43, letterSpacing: -1.65 },
   heroActions: { padding: 11, gap: 10 },
   location: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   locationLabel: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
