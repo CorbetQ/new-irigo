@@ -6,7 +6,7 @@ import { metadata, type Metadata, type Reader } from './network';
 import { compactDate, nowSeconds, parisDate } from './time';
 
 const bundled = 'irigo-bundled-v1.db';
-const walking = 'irigo-walking-v1.db';
+const walking = 'irigo-walking-v2.db';
 const pointer = 'active-transit-v1';
 const candidateName = /^irigo-update-\d+\.db$/;
 

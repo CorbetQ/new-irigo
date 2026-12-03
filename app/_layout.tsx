@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { FollowProvider } from '../src/data/follow-state';
 import { TransitProvider } from '../src/data/state';
 import { useColors } from '../src/ui/theme';
 
@@ -12,5 +13,5 @@ function Navigation() {
 }
 
 export default function App() {
-  return <TransitProvider><Navigation /></TransitProvider>;
+  return <TransitProvider><FollowProvider><Navigation /></FollowProvider></TransitProvider>;
 }

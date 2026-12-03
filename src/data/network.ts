@@ -78,9 +78,9 @@ export type Departure = {
   trip: string; route: string; stop: string; stopName: string; headsign: string; scheduled: number; time: number; live: boolean;
 };
 
-export async function departures(db: Reader, meta: Metadata, ids: string[], at: number, live?: Feed, line?: string, hours = 5, max = 18) {
+export async function departures(db: Reader, meta: Metadata, ids: string[], at: number, live?: Feed, line?: string, hours = 5, max = 18, referenceNow = at) {
   if (!ids.length || !hasDate(meta, compactDate(parisDate(at)))) return [];
-  const predict = predictions(live, at);
+  const predict = predictions(live, referenceNow);
   const end = at + hours * 3600;
   const days = serviceDays(at, end, +meta.maxTime).filter((day) => hasDate(meta, day.date));
   const records = await Promise.all(days.map(async ({ date, weekday, epoch }) => {
@@ -101,8 +101,9 @@ export async function departures(db: Reader, meta: Metadata, ids: string[], at: 
 }
 
 export type Connection = {
-  trip: string; route: string; headsign: string; from: string; to: string; seq: number; arrival: number; departure: number;
-  board: boolean; alight: boolean; live: boolean;
+  trip: string; tripId: string; date: string; epoch: number; route: string; headsign: string;
+  from: string; to: string; seq: number; nextSeq: number; arrival: number; departure: number; scheduledDeparture: number;
+  board: boolean; alight: boolean; live: boolean; vehicleAccess: number; fromAccess: number; toAccess: number;
 };
 
 export async function connections(db: Reader, meta: Metadata, at: number, end: number, live: Feed | undefined, now: number) {
@@ -111,12 +112,14 @@ export async function connections(db: Reader, meta: Metadata, at: number, end: n
   const rows = await Promise.all(serviceDays(at, end, +meta.maxTime).filter((day) => hasDate(meta, day.date)).map(async ({ date, weekday, epoch }) => {
     const rows = await db.all<{
       trip: string; seq: number; from: string; to: string; nextSeq: number; departure: number; arrival: number;
-      pickup: number; dropoff: number; route: string; headsign: string;
+      pickup: number; dropoff: number; route: string; headsign: string; vehicleAccess: number; fromAccess: number; toAccess: number;
     }>(`
       ${dayServices}
-      SELECT x.trip, x.seq, x.stop AS "from", y.stop AS "to", y.seq AS nextSeq, x.departure, y.arrival, x.pickup, y.dropoff, t.route, t.headsign
+      SELECT x.trip, x.seq, x.stop AS "from", y.stop AS "to", y.seq AS nextSeq, x.departure, y.arrival, x.pickup, y.dropoff, t.route, t.headsign,
+        t.wheelchair AS vehicleAccess, start.wheelchair AS fromAccess, finish.wheelchair AS toAccess
       FROM times x JOIN trips t ON t.id = x.trip JOIN active a ON a.service = t.service
         JOIN times y ON y.trip = x.trip AND y.seq = (SELECT min(n.seq) FROM times n WHERE n.trip = x.trip AND n.seq > x.seq)
+        JOIN stops start ON start.id = x.stop JOIN stops finish ON finish.id = y.stop
       WHERE x.departure BETWEEN ? AND ?
     `, [date, date, weekday, date, date, at - epoch - (live ? 3600 : 0), end - epoch]);
     return rows.flatMap((row) => {
@@ -125,12 +128,33 @@ export async function connections(db: Reader, meta: Metadata, at: number, end: n
       const arrivalTime = Math.max(departure.time, arrival.live && !arrival.skipped ? arrival.time : arrival.scheduled + departure.time - departure.scheduled);
       if (departure.time < at || departure.time > end || arrivalTime > end) return [];
       return [{
-        ...row, trip: `${date}/${row.trip}`, departure: departure.time, arrival: arrivalTime, board: row.pickup === 0 && !departure.skipped,
+        ...row, trip: `${date}/${row.trip}`, tripId: row.trip, date, epoch, departure: departure.time,
+        scheduledDeparture: departure.scheduled, arrival: arrivalTime, board: row.pickup === 0 && !departure.skipped,
         alight: [0, 3].includes(row.dropoff) && !arrival.skipped, live: departure.live || arrival.live,
       }];
     });
   }));
   return rows.flat().sort((a, b) => a.departure - b.departure || a.seq - b.seq);
+}
+
+export type StopVisit = Stop & { seq: number; arrival: number; departure: number; skipped: boolean };
+
+export async function rideVisits(
+  db: Reader, trip: string, startSequence: number, endSequence: number, epoch: number, date: string, now: number, live?: Feed,
+) {
+  const rows = await db.all<Stop & { seq: number; arrival: number; departure: number }>(`
+    SELECT s.id, s.code, s.name, s.lat, s.lon, s.wheelchair, x.seq, x.arrival, x.departure
+    FROM times x JOIN stops s ON s.id = x.stop WHERE x.trip = ? AND x.seq BETWEEN ? AND ? ORDER BY x.seq
+  `, [trip, startSequence, endSequence]);
+  const predict = predictions(live, now);
+  let latest = -Infinity;
+  return rows.map((row): StopVisit => {
+    const arrival = predict(trip, date, row.seq, row.id, epoch + row.arrival, 'arrival');
+    const departure = predict(trip, date, row.seq, row.id, epoch + row.departure, 'departure');
+    const effectiveArrival = Math.max(latest, arrival.time);
+    latest = Math.max(effectiveArrival, departure.time);
+    return { ...row, arrival: effectiveArrival, departure: latest, skipped: departure.skipped };
+  });
 }
 
 export type Variant = { shape: string | null; direction: number | null; headsign: string; trip: string; count: number };

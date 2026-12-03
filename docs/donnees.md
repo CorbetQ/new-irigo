@@ -33,3 +33,7 @@ Le descripteur protobuf JSON est dérivé de la [spécification officielle GTFS 
 ## Calcul d’itinéraire
 
 Le [Connection Scan Algorithm](https://arxiv.org/abs/1703.05997) parcourt les connexions triées par heure de départ, avec une meilleure arrivée par arrêt et nombre d’embarquements. La recherche couvre les cinq prochaines heures autour du départ choisi et jusqu’à trois embarquements. L’accès à pied et la sortie sont limités à environ 1,3 km chacun. Les correspondances utilisent les chemins piétons et un temps de changement minimal de 55 secondes. Les informations d’accessibilité des quais correspondent aux données officielles, certaines restant inconnues.
+
+## Suivi et accessibilité
+
+Les indications piétonnes utilisent les passages, trottoirs, voies vertes et qualifications explicitement renseignées dans OpenStreetMap. Le mode fauteuil écarte les obstacles identifiés et les quais ou véhicules signalés inaccessibles. Les informations manquantes restent à vérifier. À quai, les départs concurrents sont recherchés sur le même quai dans les deux minutes autour du départ choisi. En transport, la progression provient de la course appariée au véhicule en temps réel, avec une estimation d’après les horaires et une commande manuelle.

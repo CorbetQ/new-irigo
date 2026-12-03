@@ -76,7 +76,8 @@ test('le calcul garde un trajet dans le même véhicule et propose un changement
   const from: Place = { stop: 'A', name: 'A', lat: 47.47, lon: -.55 };
   const to: Place = { stop: 'E', name: 'E', lat: 47.48, lon: -.54 };
   const row = (trip: string, seq: number, a: string, b: string, d: number, t: number, board = true): Connection =>
-    ({ trip, route: trip, headsign: 'E', from: a, to: b, seq, departure: d, arrival: t, board, alight: true, live: false });
+    ({ trip, tripId: trip, date: '20261203', epoch: 0, route: trip, headsign: 'E', from: a, to: b, seq, nextSeq: seq + 1,
+      departure: d, scheduledDeparture: d, arrival: t, board, alight: true, live: false, vehicleAccess: 1, fromAccess: 1, toAccess: 1 });
   const result = scan(
     [row('direct', 1, 'A', 'B', 100, 160), row('direct', 2, 'B', 'E', 170, 490, false), row('rapide', 1, 'C', 'E', 270, 350)],
     [{ id: 'A', meters: 0 }], [{ id: 'E', meters: 0 }], [{ src: 'B', dst: 'C', meters: 30 }],

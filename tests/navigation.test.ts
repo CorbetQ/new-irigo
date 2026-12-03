@@ -1,0 +1,73 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import type { Ride } from '../src/data/journey';
+import { path, ridingPosition, sharedPlatformDeparture, stagesFor, stopWindow, walkingAdvance, walkingInstructions, wheelchairDetailsKnown } from '../src/data/navigation';
+import type { Departure, StopVisit } from '../src/data/network';
+import type { Feed } from '../src/data/realtime';
+
+const ride: Ride = {
+  kind: 'ride', from: 'Ralliement', to: 'Belle-Beille Campus', route: 'C', headsign: 'Belle-Beille Campus',
+  departure: 1000, arrival: 2000, live: false, tripId: 'trip-C', date: '20261203', epoch: 0,
+  boardStop: '1RALL', boardSeq: 11, alightStop: '1BBCA', alightSeq: 21, scheduledDeparture: 1000,
+  boardAccess: 1, vehicleAccess: 1, alightAccess: 1,
+};
+const visits: StopVisit[] = Array.from({ length: 11 }, (_, i) => ({
+  id: 's'+i, name: 'Arrêt '+i, code: null, lat: 47.47, lon: -.551 - i * .0004, wheelchair: 1, seq: i+11,
+  arrival: 1000 + i * 100, departure: 1000 + i * 100, skipped: false,
+}));
+
+test('le suivi ouvre une étape quai puis une étape transport', () => {
+  const walk = { kind: 'walk' as const, from: 'Départ', to: 'Ralliement', departure: 900, arrival: 950, meters: 80 };
+  const journey = { legs: [walk, ride], departure: 900, arrival: 2000, boardings: 1 };
+  assert.deepEqual(stagesFor(journey).map((stage) => stage.kind), ['walk', 'platform', 'ride']);
+  assert.equal(wheelchairDetailsKnown(journey), false);
+  assert.equal(wheelchairDetailsKnown({ ...journey, legs: [ride] }), true);
+  assert.equal(wheelchairDetailsKnown({ ...journey, legs: [{ ...ride, alightAccess: 0 }] }), false);
+});
+
+test('la marche conserve les traversées et met en avant une voie verte documentée', () => {
+  const a = { lat: 47.4700, lon: -.55 };
+  const b = { lat: 47.4703, lon: -.55 };
+  const c = { lat: 47.4706, lon: -.55 };
+  const d = { lat: 47.4707, lon: -.55 };
+  const e = { lat: 47.4710, lon: -.55 };
+  const steps = walkingInstructions([
+    { from: a, to: b, meters: 33, kind: path.sidewalk, access: 1 },
+    { from: b, to: c, meters: 33, kind: path.sidewalk, access: 1 },
+    { from: c, to: d, meters: 11, kind: path.signals, access: 0 },
+    { from: d, to: e, meters: 33, kind: path.greenway, access: 1 },
+  ]);
+  assert.deepEqual(steps.map((step) => [step.title, step.meters, step.access]), [
+    ['Continuer sur le trottoir', 66, 1],
+    ['Emprunter la traversée à feux', 11, 0],
+    ['Continuer sur la voie verte', 33, 1],
+  ]);
+  assert.equal(walkingAdvance(steps, 0, c), 1);
+  assert.equal(walkingAdvance(steps, 0, a), 0);
+});
+
+test('le compte à rebours signale seulement une autre ligne au même quai dans les deux minutes', () => {
+  const departure = (route: string, stop: string, time: number): Departure => ({
+    route, stop, time, scheduled: time, live: true, trip: route, headsign: 'Terminus', stopName: 'Quai',
+  });
+  const result = sharedPlatformDeparture([
+    departure('C', '1RALL', 1080), departure('A', '2RALL', 1040),
+    departure('7', '1RALL', 1160), departure('4', '1RALL', 1300),
+  ], 'C', '1RALL', 1080);
+  assert.equal(result?.route, '7');
+});
+
+test('à bord, la position du véhicule distingue arrêt et approche, avec une fenêtre de sept arrêts', () => {
+  const now = 1520;
+  const feed: Feed = { header: { timestamp: now }, receivedAt: now, entity: [
+    { id: 'vehicle', vehicle: { trip: { tripId: 'trip-C', startDate: '20261203' }, currentStopSequence: 16, currentStatus: 1 } },
+  ] };
+  assert.deepEqual(ridingPosition(ride, visits, now, feed), { index: 5, live: true, approaching: false });
+  assert.equal(stopWindow(visits, 1).length, 8);
+  assert.equal(stopWindow(visits, 5).at(-1)?.seq, 21);
+  const vehicle = feed.entity![0].vehicle!;
+  vehicle.currentStopSequence = 17;
+  vehicle.currentStatus = 2;
+  assert.deepEqual(ridingPosition(ride, visits, now, feed), { index: 5, live: true, approaching: true });
+  assert.deepEqual(ridingPosition(ride, visits, now + 91, feed), { index: 6, live: false, approaching: false });
+});

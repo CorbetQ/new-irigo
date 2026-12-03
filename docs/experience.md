@@ -18,8 +18,9 @@ Sources et images d’inspiration
 
 ## Décisions de design
 
-- Un bloc itinéraire en bleu encre donne accès au calcul dès l’accueil. La liste des départs place l’heure et son origine au même endroit sur chaque ligne.
-- Les favoris sont épinglés depuis la fiche d’un arrêt ou d’une ligne, puis affichés sur l’accueil. Les quatre onglets portent des libellés lisibles en plus des pictogrammes.
-- Les couleurs GTFS aident à reconnaître les lignes. Les pastilles choisissent automatiquement un texte blanc ou noir selon le contraste. Les aplats turquoise et vert clair servent à l’action, l’ambre aux états de trafic et aux véhicules.
-- Les surfaces et textes suivent le thème appareil ou le choix de l’utilisateur. Les contrôles essentiels ont une cible de 44 points au minimum et les libellés s’agrandissent avec la taille de police système.
+- L’accueil prend une direction plus vive avec un fond lilas, un bloc violet et des actions citron vert. Les badges des lignes gardent les couleurs du réseau et choisissent le texte blanc ou noir selon le contraste.
+- Le suivi met en scène les changements de mode. Le violet identifie la marche, le corail le quai et le citron vert le trajet à bord. Les transitions et le point animé respectent la préférence de réduction des animations de l’appareil.
+- À pied, la carte et les indications mettent en évidence les traversées et les cheminements renseignés. À quai, la ligne, le terminus et le compte à rebours restent visibles ensemble. À bord, une ligne verticale présente l’arrêt courant et les sept suivants, avec un repère de descente.
+- Les favoris restent accessibles depuis une fiche de ligne ou d’arrêt et depuis l’accueil. Les quatre onglets ont des libellés lisibles en plus des pictogrammes.
+- Les surfaces et les textes suivent le thème appareil ou le choix de l’utilisateur. Les contrôles essentiels ont une cible de 44 points au minimum et les libellés s’agrandissent avec la taille de police système.
 - Les pictogrammes d’interface proviennent de Lucide sous licence ISC. L’icône de l’application est originale. Les captures d’inspiration sont reliées à leur source et ne font pas partie des assets livrés.

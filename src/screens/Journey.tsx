@@ -1,10 +1,12 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
-import { ArrowDownUp, ArrowRight, Clock3, Footprints, LocateFixed, MapPin, Route as RouteIcon, Search } from 'lucide-react-native';
+import { Accessibility, ArrowDownUp, ArrowRight, Clock3, Footprints, LocateFixed, MapPin, Route as RouteIcon, Search } from 'lucide-react-native';
 import { groupStops, getStop, hasDate, meters, searchStops } from '../data/network';
 import { planJourney, searchAddresses, type Journey, type Place } from '../data/journey';
 import { useTransit } from '../data/state';
+import { useFollow } from '../data/follow-state';
+import { wheelchairDetailsKnown } from '../data/navigation';
 import { clock, compactDate, localDeparture, nowSeconds, parisDate } from '../data/time';
 import { Badge, Button, Card, Chip, Empty, Field, Loading, NetworkError, PageTitle, Row, Screen, Section, Type, Warning } from '../ui/components';
 import { useColors } from '../ui/theme';
@@ -69,6 +71,7 @@ function PlaceField({ title, value, onChange, active = false }: {
 
 function Result({ option, preferred }: { option: Journey; preferred: boolean }) {
   const { lineById } = useTransit();
+  const follow = useFollow();
   const c = useColors();
   const [detailed, setDetailed] = useState(preferred);
   const duration = Math.max(1, Math.ceil((option.arrival - option.departure) / 60));
@@ -84,6 +87,13 @@ function Result({ option, preferred }: { option: Journey; preferred: boolean }) 
     <View style={styles.tags}>{option.legs.map((leg, i) => leg.kind === 'ride'
       ? <Badge key={i} line={lineById.get(leg.route)} fallback={leg.route} />
       : <Footprints key={i} size={19} color={c.muted} />)}</View>
+    {option.wheelchair ? wheelchairDetailsKnown(option)
+      ? <Chip tone="live">Accessibilité renseignée</Chip>
+      : <Warning text="Les obstacles connus sont écartés. Certains tronçons ou quais restent à vérifier." /> : null}
+    <Button title="Suivre ce trajet" icon={RouteIcon} primary onPress={() => {
+      follow.start(option);
+      router.push('/suivi');
+    }} />
     <Chip pressed={detailed} onPress={() => setDetailed(!detailed)}>{detailed ? 'Masquer les étapes' : 'Voir les étapes'}</Chip>
     {detailed ? <View>
       {option.legs.map((leg, i) => <Row key={i} divider={i > 0}
@@ -104,6 +114,7 @@ export function JourneyScreen() {
   const [origin, setOrigin] = useState<Place>();
   const [destination, setDestination] = useState<Place>();
   const [scheduled, setScheduled] = useState(false);
+  const [wheelchair, setWheelchair] = useState(false);
   const [date, setDate] = useState(parisDate(d.now).toString());
   const [time, setTime] = useState(clock(d.now));
   const [busy, setBusy] = useState(false);
@@ -159,7 +170,7 @@ export function JourneyScreen() {
     const id = request.current;
     setBusy(true);
     try {
-      const proposed = await planJourney(d.network.reader, d.walking, d.network.info, origin, destination, depart, now, scheduled ? undefined : d.live.trip);
+      const proposed = await planJourney(d.network.reader, d.walking, d.network.info, origin, destination, depart, now, scheduled ? undefined : d.live.trip, wheelchair);
       if (id === request.current) { setResult(proposed); setAttempted(true); }
     } catch {
       if (id === request.current) setError('Le calcul n’a pas abouti. Réessayez ou choisissez deux arrêts.');
@@ -178,6 +189,10 @@ export function JourneyScreen() {
       <Chip pressed={!scheduled} onPress={() => { reset(); setScheduled(false); }}>Partir maintenant</Chip>
       <Chip pressed={scheduled} onPress={() => { reset(); setScheduled(true); }}>Programmer</Chip>
     </View>
+    <Card>
+      <Row icon={Accessibility} title="Mode fauteuil" subtitle={wheelchair ? 'Obstacles connus évités' : 'Filtrer les chemins et les quais'}
+        trailing={<Chip pressed={wheelchair} onPress={() => { reset(); setWheelchair(!wheelchair); }}>{wheelchair ? 'Activé' : 'Activer'}</Chip>} />
+    </Card>
     {scheduled ? <View style={styles.fieldGroup}>
       <Field icon={Clock3} value={date} onChangeText={(value) => { reset(); setDate(value); }} placeholder="AAAA-MM-JJ" accessibilityLabel="Date du départ, année mois jour" />
       <Field icon={Clock3} value={time} onChangeText={(value) => { reset(); setTime(value); }} placeholder="HH:MM" accessibilityLabel="Heure du départ" />

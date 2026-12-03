@@ -20,6 +20,7 @@ type Translation = { translation?: { text: string; language?: string }[] };
 type Selector = { routeId?: string; stopId?: string; trip?: Descriptor };
 type Vehicle = {
   trip?: Descriptor; vehicle?: { id?: string; label?: string }; timestamp?: number;
+  stopId?: string; currentStopSequence?: number; currentStatus?: number;
   position?: { latitude: number; longitude: number; bearing?: number };
 };
 type Alert = {
@@ -145,4 +146,14 @@ export function liveVehicles(feed: Feed | undefined, now: number, line?: string)
       p.latitude < 47.15 || p.latitude > 47.8 || p.longitude < -1 || p.longitude > 0) return [];
     return [{ id, lat: p.latitude, lon: p.longitude, route: vehicle.trip?.routeId }];
   });
+}
+
+export function trackedVehicle(feed: Feed | undefined, trip: string, date: string, now: number) {
+  if (!isFresh(feed, 'vehicle', now)) return;
+  return feed?.entity?.find((entity) => {
+    const vehicle = entity.vehicle;
+    return !entity.isDeleted && vehicle?.trip?.tripId === trip &&
+      (!vehicle.trip.startDate || vehicle.trip.startDate === date) &&
+      (!vehicle.timestamp || Math.abs(now - vehicle.timestamp) <= maxAge.vehicle);
+  })?.vehicle;
 }

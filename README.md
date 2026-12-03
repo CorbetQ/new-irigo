@@ -1,6 +1,6 @@
 # Maine en route
 
-Maine en route est une application mobile indépendante pour se déplacer en bus et en tram dans Angers Loire Métropole. Elle réunit prochains départs, lignes et arrêts favoris, carte du réseau, perturbations et itinéraires calculés sur l’appareil.
+Maine en route est une application mobile indépendante pour se déplacer en bus et en tram dans Angers Loire Métropole. Elle réunit prochains départs, lignes et arrêts favoris, carte du réseau, perturbations et itinéraires calculés sur l’appareil. Le suivi guide la marche, l’attente au quai et les arrêts à bord.
 
 ## Développement
 

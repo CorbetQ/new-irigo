@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, LocateFixed, MapPin, Search, Star } from 'lucide-react-native';
+import { ArrowRight, ArrowUpRight, LocateFixed, MapPin, Search, Star, TramFront } from 'lucide-react-native';
 import { Image, StyleSheet, View } from 'react-native';
 import { useMemo } from 'react';
 import { angers, around, departures, getStop, groupStops, hasDate, meters, shapePoints, variants } from '../data/network';
 import { isFresh, liveVehicles, noticeState } from '../data/realtime';
 import { useTransit } from '../data/state';
+import { useFollow } from '../data/follow-state';
 import { compactDate, parisDate } from '../data/time';
 import { Badge, Button, Card, Chip, Departures, Empty, IconButton, Loading, NetworkError, Row, Screen, Section, Type, Warning } from '../ui/components';
 import { useColors } from '../ui/theme';
@@ -13,6 +14,7 @@ import { linePage, stopPage, useQuery } from './shared';
 
 export function Home() {
   const d = useTransit();
+  const { session } = useFollow();
   const c = useColors();
   const center = d.position && meters(d.position, angers) < 34_000 ? d.position : angers;
   const { value: nearby } = useQuery(() => d.network && around(d.network.reader, center, 2400), [d.network, center.lat, center.lon]);
@@ -57,13 +59,14 @@ export function Home() {
     </View>
 
     <View style={[styles.hero, { backgroundColor: c.hero }]}>
-      <View pointerEvents="none" style={[styles.accent, { borderColor: c.lime }]} />
-      <View pointerEvents="none" style={[styles.accentInner, { borderColor: c.lime }]} />
+      <View pointerEvents="none" style={[styles.accent, { borderColor: c.lavender }]} />
+      <View pointerEvents="none" style={[styles.accentInner, { borderColor: c.coral }]} />
       <View style={styles.heroHeader}>
-        <Type kind="title" accessibilityRole="header" style={[styles.heroTitle, { color: c.heroText }]}>Où allons-nous{' '}?</Type>
-        <ArrowDownRight color={c.lime} size={29} />
+        <Type kind="title" accessibilityRole="header" style={[styles.heroTitle, { color: c.heroText }]}>On bouge{' '}?</Type>
+        <View style={[styles.heroIcon, { backgroundColor: c.coral }]}><TramFront color={c.popInk} size={25} strokeWidth={2.25} /></View>
       </View>
       <Button title="Chercher un itinéraire" icon={ArrowRight} trailing primary onPress={() => router.push('/journey')} />
+      {session ? <Button title="Reprendre mon trajet" icon={TramFront} onPress={() => router.push('/suivi')} /> : null}
     </View>
 
     <View style={styles.location}>
@@ -117,6 +120,7 @@ const styles = StyleSheet.create({
   hero: { borderRadius: 26, padding: 18, gap: 19, overflow: 'hidden' },
   heroHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   heroTitle: { flex: 1, paddingTop: 1 },
+  heroIcon: { width: 52, height: 52, borderRadius: 19, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '10deg' }] },
   accent: { position: 'absolute', right: -54, top: -99, width: 221, height: 221, borderRadius: 111, borderWidth: 2, opacity: .21 },
   accentInner: { position: 'absolute', right: -21, top: -76, width: 167, height: 167, borderRadius: 84, borderWidth: 17, opacity: .09 },
   location: { flexDirection: 'row', alignItems: 'center', gap: 11 },

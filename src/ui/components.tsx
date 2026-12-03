@@ -22,7 +22,7 @@ export function Type({ kind = 'body', muted, style, ...props }: TextProps & { ki
   return <Text {...props} style={[typography[kind], { color: muted ? colors.muted : colors.ink }, style]} />;
 }
 
-export function Screen({ children, refresh = false, details = false }: { children: ReactNode; refresh?: boolean; details?: boolean }) {
+export function Screen({ children, refresh = false, details = false, footer }: { children: ReactNode; refresh?: boolean; details?: boolean; footer?: ReactNode }) {
   const colors = useColors();
   const state = useTransit();
   return (
@@ -35,6 +35,7 @@ export function Screen({ children, refresh = false, details = false }: { childre
       >
         {children}
       </ScrollView>
+      {footer ? <View style={[styles.footer, { backgroundColor: colors.bg, borderTopColor: colors.border }]}>{footer}</View> : null}
     </SafeAreaView>
   );
 }
@@ -181,6 +182,7 @@ export function Warning({ text }: { text: string }) {
 const styles = StyleSheet.create({
   screen: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xl, gap: spacing.lg },
   grow: { flex: 1, minWidth: 0 },
+  footer: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth },
   pageTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   section: { gap: spacing.sm },
   sectionTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

@@ -1,24 +1,30 @@
-import { around, connections, meters, type Connection, type Metadata, type Point, type Reader } from './network';
+import { around, connections, getStop, meters, type Connection, type Metadata, type Point, type Reader } from './network';
 import type { Feed } from './realtime';
 
 export type Place = Point & { name: string; stop?: string };
-export type Walk = { kind: 'walk'; from: string; to: string; meters: number; departure: number; arrival: number; trace?: Point[] };
+export type WalkPart = { from: Point; to: Point; meters: number; kind: number; access: number };
+export type Walk = {
+  kind: 'walk'; from: string; to: string; fromStop?: string; toStop?: string;
+  meters: number; departure: number; arrival: number; trace?: Point[]; parts?: WalkPart[];
+};
 export type Ride = {
   kind: 'ride'; from: string; to: string; route: string; headsign: string; departure: number; arrival: number; live: boolean;
+  tripId: string; date: string; epoch: number; boardStop: string; boardSeq: number; alightStop: string; alightSeq: number;
+  scheduledDeparture: number; vehicleAccess: number; boardAccess: number; alightAccess: number;
 };
 export type Leg = Walk | Ride;
-export type Journey = { departure: number; arrival: number; legs: Leg[]; boardings: number };
+export type Journey = { departure: number; arrival: number; legs: Leg[]; boardings: number; wheelchair?: boolean };
 
-type Link = { id: string; meters: number; trace?: Point[] };
+type Link = { id: string; meters: number; trace?: Point[]; parts?: WalkPart[] };
 type Footpath = { src: string; dst: string; meters: number };
 type Node = Point & { id: number };
-type Edge = { src: number; dst: number; meters: number };
+type Edge = { src: number; dst: number; meters: number; kind: number; access: number };
 type Label = { time: number; legs: Leg[] };
 
 const reach = 1300;
 const maxBoardings = 3;
 const transferSeconds = 55;
-const walkTime = (length: number) => Math.ceil(length / 1.25);
+const walkTime = (length: number, wheelchair: boolean) => Math.ceil(length / (wheelchair ? 1 : 1.25));
 
 class MinHeap {
   private entries: [number, number][] = [];
@@ -53,7 +59,9 @@ class MinHeap {
   }
 }
 
-async function walkingLinks(graph: Reader, transit: Reader, place: Place, reverse: boolean, peer?: Place) {
+async function walkingLinks(
+  graph: Reader, transit: Reader, place: Place, reverse: boolean, wheelchair: boolean, peer?: Place, directOnly = false,
+) {
   const limits = [
     Math.floor((place.lon - .020) * 100), Math.floor((place.lon + .020) * 100),
     Math.floor((place.lat - .014) * 100), Math.floor((place.lat + .014) * 100),
@@ -61,8 +69,8 @@ async function walkingLinks(graph: Reader, transit: Reader, place: Place, revers
   const region = 'gx BETWEEN ? AND ? AND gy BETWEEN ? AND ?';
   const [nodes, edges, stops] = await Promise.all([
     graph.all<Node>(`SELECT id, lat, lon FROM node WHERE ${region}`, limits),
-    graph.all<Edge>(`SELECT e.src, e.dst, e.meters FROM node n JOIN edge e ON e.src = n.id WHERE ${region}`, limits),
-    around(transit, place, reach),
+    graph.all<Edge>(`SELECT e.src, e.dst, e.meters, e.kind, e.access FROM node n JOIN edge e ON e.src = n.id WHERE ${region}`, limits),
+    directOnly ? Promise.resolve([]) : around(transit, place, reach),
   ]);
   const cells = new Map<number, Node[]>();
   const grid = (point: Point) => [Math.floor(point.lat * 1200), Math.floor(point.lon * 1200)];
@@ -81,6 +89,7 @@ async function walkingLinks(graph: Reader, transit: Reader, place: Place, revers
     for (let dy = -2; dy <= 2; dy++) {
       for (let dx = -2; dx <= 2; dx++) {
         for (const node of cells.get(gridKey(y + dy, x + dx)) ?? []) {
+          if (wheelchair && !adjacent.has(node.id)) continue;
           const length = meters(point, node);
           if (length <= 110 && (!best || length < best.meters)) best = { id: node.id, meters: length };
         }
@@ -88,50 +97,57 @@ async function walkingLinks(graph: Reader, transit: Reader, place: Place, revers
     }
     return best;
   }
-  const adjacent = new Map<number, { id: number; meters: number }[]>();
+  const adjacent = new Map<number, (Omit<Edge, 'src' | 'dst'> & { id: number })[]>();
   for (const edge of edges) {
-    if (!byId.has(edge.dst)) continue;
+    if (!byId.has(edge.dst) || (wheelchair && edge.access === 2)) continue;
     const origin = reverse ? edge.dst : edge.src;
     const destination = reverse ? edge.src : edge.dst;
     const list = adjacent.get(origin) ?? [];
-    list.push({ id: destination, meters: edge.meters });
+    list.push({ id: destination, meters: edge.meters, kind: edge.kind, access: edge.access });
     adjacent.set(origin, list);
   }
   const root = snap(place);
   const links: Link[] = place.stop ? [{ id: place.stop, meters: 0 }] : [];
   if (!root) return { links, direct: undefined };
-  const costs = new Map<number, number>([[root.id, root.meters]]);
-  const parents = new Map<number, number>();
+  const costs = new Map<number, { score: number; meters: number }>([[root.id, { score: root.meters, meters: root.meters }]]);
+  const parents = new Map<number, { id: number; meters: number; kind: number; access: number }>();
   const heap = new MinHeap();
   heap.push([root.meters, root.id]);
   let step = heap.pop();
   while (step) {
-    const [cost, from] = step;
-    if (costs.get(from) === cost) {
+    const [score, from] = step;
+    const current = costs.get(from);
+    if (current?.score === score) {
       for (const edge of adjacent.get(from) ?? []) {
-        const next = cost + edge.meters;
-        if (next <= reach && next < (costs.get(edge.id) ?? Infinity)) {
-          costs.set(edge.id, next);
-          parents.set(edge.id, from);
-          heap.push([next, edge.id]);
+        const length = current.meters + edge.meters;
+        const nextScore = score + edge.meters * (edge.kind === 0 ? 1.15 : 1) * (wheelchair && edge.access === 0 ? 1.15 : 1);
+        if (length <= reach && nextScore < (costs.get(edge.id)?.score ?? Infinity)) {
+          costs.set(edge.id, { score: nextScore, meters: length });
+          parents.set(edge.id, { ...edge, id: from });
+          heap.push([nextScore, edge.id]);
         }
       }
     }
     step = heap.pop();
   }
+
   function link(point: Point, id: string): Link | undefined {
     const anchor = snap(point);
     if (!anchor) return;
-    const length = (costs.get(anchor.id) ?? Infinity) + anchor.meters;
+    const length = (costs.get(anchor.id)?.meters ?? Infinity) + anchor.meters;
     if (length > reach) return;
-    const trace = [point];
-    for (let node: number | undefined = anchor.id; node !== undefined; node = parents.get(node)) trace.push(byId.get(node)!);
-    trace.push(place);
-    if (!reverse) trace.reverse();
-    return { id, meters: Math.round(length), trace };
+    const part = (from: Point, to: Point, meters: number, kind = 0, access = 0) => ({ from, to, meters, kind, access });
+    const reverseParts = [part(point, byId.get(anchor.id)!, anchor.meters)];
+    for (let node = anchor.id, parent = parents.get(node); parent; parent = parents.get(node)) {
+      reverseParts.push(part(byId.get(node)!, byId.get(parent.id)!, parent.meters, parent.kind, parent.access));
+      node = parent.id;
+    }
+    reverseParts.push(part(byId.get(root!.id)!, place, root!.meters));
+    const ordered = reverse ? reverseParts : reverseParts.reverse().map((entry) => ({ ...entry, from: entry.to, to: entry.from }));
+    return { id, meters: Math.round(length), trace: [ordered[0].from, ...ordered.map((entry) => entry.to)], parts: ordered };
   }
   for (const stop of stops) {
-    if (stop.id === place.stop) continue;
+    if (stop.id === place.stop || (wheelchair && stop.wheelchair === 2)) continue;
     const walk = link(stop, stop.id);
     if (walk) links.push(walk);
   }
@@ -140,7 +156,7 @@ async function walkingLinks(graph: Reader, transit: Reader, place: Place, revers
 
 export function scan(
   timetable: Connection[], entrances: Link[], exits: Link[], transfers: Footpath[], from: Place, to: Place,
-  depart: number, labels: Map<string, string>, direct?: Link,
+  depart: number, labels: Map<string, string>, direct?: Link, wheelchair = false,
 ): Journey[] {
   const ready: Map<string, Label>[] = Array.from({ length: maxBoardings + 1 }, () => new Map());
   const riding: Map<string, { before: Leg[]; ride: Ride; alightAt: string }>[] = Array.from({ length: maxBoardings + 1 }, () => new Map());
@@ -153,42 +169,50 @@ export function scan(
     outgoing.push(path);
     footpaths.set(path.src, outgoing);
   }
-  const walk = (origin: string, destination: string, length: number, departure: number, trace?: Point[]): Walk =>
-    ({ kind: 'walk', from: origin, to: destination, meters: length, departure, arrival: departure + walkTime(length), trace });
+  const walk = (origin: string, destination: string, length: number, departure: number, link?: Link, fromStop?: string, toStop?: string): Walk =>
+    ({ kind: 'walk', from: origin, to: destination, meters: length, departure, arrival: departure + walkTime(length, wheelchair),
+      trace: link?.trace, parts: link?.parts, fromStop, toStop });
   for (const access of entrances) {
-    const leg = walk(from.name, name(access.id), access.meters, depart, access.trace);
+    const leg = walk(from.name, name(access.id), access.meters, depart, access, from.stop, access.id);
     ready[0].set(access.id, { time: leg.arrival, legs: access.meters > 0 ? [leg] : [] });
   }
   if (direct && direct.meters > 0) {
-    const leg = walk(from.name, to.name, direct.meters, depart, direct.trace);
-    best.set(0, { departure: depart, arrival: leg.arrival, legs: [leg], boardings: 0 });
+    const leg = walk(from.name, to.name, direct.meters, depart, direct, from.stop, to.stop);
+    best.set(0, { departure: depart, arrival: leg.arrival, legs: [leg], boardings: 0, wheelchair });
   }
   for (const service of timetable) {
+    if (wheelchair && service.vehicleAccess === 2) continue;
     for (let boardings = 1; boardings <= maxBoardings; boardings++) {
       let current = riding[boardings].get(service.trip);
       if (current && (current.alightAt !== service.from || current.ride.arrival > service.departure)) current = undefined;
       if (!current) {
         const before = ready[boardings - 1].get(service.from);
         const change = boardings === 1 ? 0 : transferSeconds;
-        if (!service.board || !before || before.time + change > service.departure) continue;
+        if (!service.board || (wheelchair && service.fromAccess === 2) || !before || before.time + change > service.departure) continue;
         current = {
           before: before.legs, alightAt: service.from,
           ride: {
             kind: 'ride', from: name(service.from), to: name(service.from), route: service.route, headsign: service.headsign,
             departure: service.departure, arrival: service.departure, live: false,
+            scheduledDeparture: service.scheduledDeparture, tripId: service.tripId, date: service.date, epoch: service.epoch,
+            boardStop: service.from, boardSeq: service.seq, alightStop: service.to, alightSeq: service.nextSeq,
+            vehicleAccess: service.vehicleAccess, boardAccess: service.fromAccess, alightAccess: service.toAccess,
           },
         };
       }
-      const ride = { ...current.ride, to: name(service.to), arrival: service.arrival, live: service.live || current.ride.live };
+      const ride = {
+        ...current.ride, to: name(service.to), arrival: service.arrival, live: service.live || current.ride.live,
+        alightStop: service.to, alightSeq: service.nextSeq, alightAccess: service.toAccess,
+      };
       riding[boardings].set(service.trip, { before: current.before, ride, alightAt: service.to });
-      if (!service.alight) continue;
+      if (!service.alight || (wheelchair && service.toAccess === 2)) continue;
       const legs = [...current.before, ride];
       const exit = destinations.get(service.to);
       if (exit) {
-        const last = walk(name(service.to), to.name, exit.meters, service.arrival, exit.trace);
+        const last = walk(name(service.to), to.name, exit.meters, service.arrival, exit, service.to, to.stop);
         if (last.arrival < (best.get(boardings)?.arrival ?? Infinity)) {
           best.set(boardings, {
-            departure: legs[0].departure, arrival: last.arrival, legs: exit.meters ? [...legs, last] : legs, boardings,
+            departure: legs[0].departure, arrival: last.arrival, legs: exit.meters ? [...legs, last] : legs, boardings, wheelchair,
           });
         }
       }
@@ -196,7 +220,7 @@ export function scan(
       if (service.arrival >= (stored.get(service.to)?.time ?? Infinity)) continue;
       stored.set(service.to, { time: service.arrival, legs });
       for (const path of footpaths.get(service.to) ?? []) {
-        const transfer = walk(name(path.src), name(path.dst), path.meters, service.arrival);
+        const transfer = walk(name(path.src), name(path.dst), path.meters, service.arrival, undefined, path.src, path.dst);
         if (transfer.arrival < (stored.get(path.dst)?.time ?? Infinity)) {
           stored.set(path.dst, { time: transfer.arrival, legs: [...legs, transfer] });
         }
@@ -210,16 +234,24 @@ export function scan(
 }
 
 export async function planJourney(
-  db: Reader, graph: Reader, meta: Metadata, from: Place, to: Place, departure: number, now: number, live?: Feed,
+  db: Reader, graph: Reader, meta: Metadata, from: Place, to: Place, departure: number, now: number, live?: Feed, wheelchair = false,
 ) {
   const [access, exit, paths, timetable, stops] = await Promise.all([
-    walkingLinks(graph, db, from, false, to),
-    walkingLinks(graph, db, to, true),
-    graph.all<Footpath>('SELECT src, dst, meters FROM footpath'),
+    walkingLinks(graph, db, from, false, wheelchair, to),
+    walkingLinks(graph, db, to, true, wheelchair),
+    graph.all<Footpath>(wheelchair
+      ? 'SELECT src, dst, wheelchair_meters AS meters FROM footpath WHERE wheelchair_meters IS NOT NULL'
+      : 'SELECT src, dst, meters FROM footpath'),
     connections(db, meta, departure, departure + 5 * 3600, live, now),
     db.all<{ id: string; name: string }>('SELECT id, name FROM stops'),
   ]);
-  return scan(timetable, access.links, exit.links, paths, from, to, departure, new Map(stops.map(({ id, name }) => [id, name])), access.direct);
+  return scan(timetable, access.links, exit.links, paths, from, to, departure, new Map(stops.map(({ id, name }) => [id, name])), access.direct, wheelchair);
+}
+
+export async function transferFootsteps(db: Reader, graph: Reader, fromId: string, toId: string, wheelchair: boolean) {
+  const [from, to] = await Promise.all([getStop(db, fromId), getStop(db, toId)]);
+  if (!from || !to) return;
+  return (await walkingLinks(graph, db, from, false, wheelchair, to, true)).direct;
 }
 
 export async function searchAddresses(query: string, signal: AbortSignal): Promise<Place[]> {
