@@ -1,26 +1,27 @@
-name: Publication GitHub 1.0
+name: Publication GitHub
 
 on:
   push:
     branches: [main]
-    paths: [release/android-build.json, release/signature-v1.0.0.json]
+    paths: [release/android-build.json, 'release/signature-v*.json']
 
 permissions:
   contents: write
   actions: read
 
 concurrency:
-  group: release-1.0
+  group: github-release
   cancel-in-progress: false
 
 jobs:
   publish:
     if: github.repository == 'CorbetQ/new-irigo'
-    name: Préparer la signature et publier v1.0.0
+    name: Vérifier la signature et publier la release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       GH_TOKEN: ${{ github.token }}
+      ANDROID_CERTIFICATE_SHA256: c325b0a9d9fd7228ffa6cc9c1ad6269a16389b75cc986083893cab142a1e17b1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,14 +30,18 @@ jobs:
         shell: bash
         run: |
           record=release/android-build.json
-          if [[ -f release/signature-v1.0.0.json ]]; then record=release/signature-v1.0.0.json; fi
+          version="$(jq -er '(.version // "1.0.0") | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$record")"
+          tag="v$version"
+          signature="release/signature-$tag.json"
           run="$(jq -er '.runId | select(type == "number") | tostring | select(test("^[0-9]+$"))' "$record")"
           commit="$(jq -er '.commit | select(test("^[0-9a-f]{40}$"))' "$record")"
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$commit"
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_branch)" = main
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .path)" = .github/workflows/mobile.yml
           git merge-base --is-ancestor "$commit" HEAD
-          if [[ "$record" = release/android-build.json ]]; then
+          config="$(git show "$commit:app.json")"
+          test "$(jq -er .expo.version <<< "$config")" = "$version"
+          if [[ ! -f "$signature" ]]; then
             android="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest" \
               --jq '.jobs[] | select(.name == "APK et démarrage Android") | .conclusion')"
             test "$android" = success
@@ -46,10 +51,13 @@ jobs:
             python3 scripts/apk-signature.py digest "$apk"
             echo "RELEASE_SIGNED=false" >> "$GITHUB_ENV"
           else
+            test "$(jq -er .runId "$signature")" = "$run"
+            test "$(jq -er .commit "$signature")" = "$commit"
             test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)" = success
             gh run download "$run" -n android-validation -n ios-simulator -n transit-and-walking --dir build/source
             echo "RELEASE_SIGNED=true" >> "$GITHUB_ENV"
             echo "RELEASE_COMMIT=$commit" >> "$GITHUB_ENV"
+            echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
           fi
       - name: Vérifier la signature et les archives
         if: env.RELEASE_SIGNED == 'true'
@@ -59,19 +67,27 @@ jobs:
           apk="$(find build/source/android-validation -name app-release.apk -print -quit)"
           apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -s "$apk" && test -x "$apksigner"
-          python3 scripts/apk-signature.py attach "$apk" release/signature-v1.0.0.json build/release/Maine-en-route-v1.0.0-android.apk
-          "$apksigner" verify --verbose --print-certs build/release/Maine-en-route-v1.0.0-android.apk
-          ios="$(find build/source/ios-simulator -name Maine-en-route-v1.0.0-ios-simulator.zip -print -quit)"
+          signed_apk="build/release/Maine-en-route-$RELEASE_TAG-android.apk"
+          python3 scripts/apk-signature.py attach "$apk" "release/signature-$RELEASE_TAG.json" "$signed_apk"
+          "$apksigner" verify --verbose --print-certs "$signed_apk" | tee build/android-signature.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $ANDROID_CERTIFICATE_SHA256" build/android-signature.txt
+          config="$(git show "$RELEASE_COMMIT:app.json")"
+          package="$(jq -er .expo.android.package <<< "$config")"
+          build_number="$(jq -er .expo.android.versionCode <<< "$config")"
+          "${apksigner%/*}/aapt2" dump badging "$signed_apk" > build/android-badging.txt
+          grep -F "package: name='$package' versionCode='$build_number' versionName='${RELEASE_TAG#v}'" build/android-badging.txt
+          ios="$(find build/source/ios-simulator -name "Maine-en-route-$RELEASE_TAG-ios-simulator.zip" -print -quit)"
           test -s "$ios"
           unzip -tq "$ios"
           cp "$ios" build/release/
           cp docs/donnees.md build/source/transit-and-walking/SOURCES.md
-          (cd build/source/transit-and-walking && zip -q ../../release/Maine-en-route-v1.0.0-donnees.zip transit.db walking.db SOURCES.md)
+          (cd build/source/transit-and-walking && zip -q "../../release/Maine-en-route-$RELEASE_TAG-donnees.zip" transit.db walking.db SOURCES.md)
           (cd build/release && sha256sum ./*.apk ./*.zip > SHA256SUMS.txt)
       - name: Publier la release
         if: env.RELEASE_SIGNED == 'true'
         shell: bash
         run: |
-          gh release create v1.0.0 build/release/* --target "$RELEASE_COMMIT" \
-            --title "Maine en route 1.0.0" --notes-file docs/notes-1.0.md
-          gh release view v1.0.0 --json url,tagName,assets --jq '{url,tagName,assets:[.assets[].name]}'
+          version="${RELEASE_TAG#v}"
+          gh release create "$RELEASE_TAG" build/release/* --target "$RELEASE_COMMIT" --latest \
+            --title "Maine en route $version" --notes-file "docs/notes-${version%.*}.md"
+          gh release view "$RELEASE_TAG" --json url,tagName,assets --jq '{url,tagName,assets:[.assets[].name]}'

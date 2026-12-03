@@ -3,7 +3,7 @@ name: Vérification mobile
 on:
   push:
     branches: [main]
-    paths-ignore: [release/**, .github/workflows/release.yml, scripts/apk-signature.py, docs/notes-1.0.md]
+    paths-ignore: [release/**, .github/workflows/release.yml, scripts/apk-signature.py, 'docs/notes-*.md']
   pull_request:
   workflow_dispatch:
 
@@ -111,6 +111,8 @@ jobs:
           path: build/android-smoke-failure.*
           if-no-files-found: ignore
           retention-days: 7
+      - name: Calculer les empreintes de l’APK
+        run: python3 scripts/apk-signature.py digest android/app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-validation
@@ -144,7 +146,7 @@ jobs:
         with:
           name: ios-simulator
           path: |
-            build/Maine-en-route-v1.0.0-ios-simulator.zip
+            build/Maine-en-route-v*-ios-simulator.zip
             build/ios-home.png
           if-no-files-found: error
           retention-days: 7

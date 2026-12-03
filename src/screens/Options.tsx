@@ -12,6 +12,7 @@ const open = (url: string) => void Linking.openURL(url).catch(() => {});
 
 export function Options() {
   const d = useTransit();
+  const version = Constants.expoConfig?.version;
   const snapshot = d.network?.info;
   const favorites = d.lines.filter((line) => d.prefs.lines.includes(line.id));
   const { value: stops } = useQuery(() => d.network && Promise.all(d.prefs.stops.map((id) => getStop(d.network!.reader, id))),
@@ -54,7 +55,7 @@ export function Options() {
         <Row divider icon={TramFront} title="Tickets et abonnements Irigo" onPress={() => open('https://www.irigo.fr/titres-et-tarifs')} />
       </Card>
     </Section>
-    <Type kind="small" muted>{`Maine en route ${Constants.expoConfig?.version ?? '1.0.0'} · Application indépendante`}</Type>
+    <Type kind="small" muted>{`Maine en route${version ? ` ${version}` : ''} · Application indépendante`}</Type>
   </Screen>;
 }
 

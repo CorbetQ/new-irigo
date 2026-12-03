@@ -30,10 +30,10 @@ Pendant un trajet, le bouton **Suivi en direct** permet d’activer l’activit�
 
 L’historique, les lieux et le récap restent sur l’appareil. Seuls les trajets terminés dans le suivi alimentent les statistiques. L’historique enregistre le résumé du trajet et évite de conserver les coordonnées d’un point choisi via **Ma position** ou le relevé des positions pendant le suivi. La distance à pied est estimée à partir de l’itinéraire.
 
-## Installer la 1.0
+## Installer la 1.1.0
 
-- Sur Android, télécharger `Maine-en-route-v1.0.0-android.apk` depuis [GitHub Releases](https://github.com/CorbetQ/new-irigo/releases). Ouvrir le fichier et autoriser son installation depuis le gestionnaire de téléchargement si Android le demande.
-- Sur un Mac Apple Silicon, décompresser `Maine-en-route-v1.0.0-ios-simulator.zip`, ouvrir le simulateur Xcode puis glisser le fichier `.app` dans le simulateur. La commande `xcrun simctl install booted "/chemin/vers/Maineenroute.app"` permet aussi de l’installer.
+- Sur Android, télécharger `Maine-en-route-v1.1.0-android.apk`. Ouvrir le fichier et autoriser son installation depuis le gestionnaire de téléchargement si Android le demande. [Téléchargements GitHub](https://github.com/CorbetQ/new-irigo/releases)
+- Sur un Mac Apple Silicon, décompresser `Maine-en-route-v1.1.0-ios-simulator.zip`, ouvrir le simulateur Xcode puis glisser le fichier `.app` dans le simulateur. La commande `xcrun simctl install booted "/chemin/vers/Maineenroute.app"` permet aussi de l’installer.
 - Les sommes de contrôle sont dans `SHA256SUMS.txt`.
 
 Les crédits et les liens vers l’opérateur Irigo sont accessibles depuis l’onglet Options.
