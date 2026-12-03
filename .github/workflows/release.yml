@@ -33,6 +33,7 @@ jobs:
           version="$(jq -er '(.version // "1.0.0") | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$record")"
           tag="v$version"
           signature="release/signature-$tag.json"
+          draft_id="$(jq -er '(.draftId // "") | tostring | select(test("^[0-9]*$"))' "$record")"
           run="$(jq -er '.runId | select(type == "number") | tostring | select(test("^[0-9]+$"))' "$record")"
           commit="$(jq -er '.commit | select(test("^[0-9a-f]{40}$"))' "$record")"
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$commit"
@@ -58,8 +59,10 @@ jobs:
             echo "RELEASE_SIGNED=true" >> "$GITHUB_ENV"
             echo "RELEASE_COMMIT=$commit" >> "$GITHUB_ENV"
             echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+            echo "RELEASE_DRAFT_ID=$draft_id" >> "$GITHUB_ENV"
           fi
       - name: Vérifier la signature et les archives
+        id: verify_release
         if: env.RELEASE_SIGNED == 'true'
         shell: bash
         run: |
@@ -84,11 +87,26 @@ jobs:
           cp docs/donnees.md build/source/transit-and-walking/SOURCES.md
           (cd build/source/transit-and-walking && zip -q "../../release/Maine-en-route-$RELEASE_TAG-donnees.zip" transit.db walking.db SOURCES.md)
           (cd build/release && sha256sum ./*.apk ./*.zip > SHA256SUMS.txt)
-      - name: Publier la release
+      - name: Mettre en ligne les téléchargements
         if: env.RELEASE_SIGNED == 'true'
         shell: bash
         run: |
           version="${RELEASE_TAG#v}"
-          gh release create "$RELEASE_TAG" build/release/* --target "$RELEASE_COMMIT" --latest \
-            --title "Maine en route $version" --notes-file "docs/notes-${version%.*}.md"
-          gh release view "$RELEASE_TAG" --json url,tagName,assets --jq '{url,tagName,assets:[.assets[].name]}'
+          if [[ -n "$RELEASE_DRAFT_ID" ]]; then
+            draft="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_DRAFT_ID")"
+            test "$(jq -er .tag_name <<< "$draft")" = "$RELEASE_TAG"
+            jq -e .draft <<< "$draft" >/dev/null
+            test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_COMMIT"
+            gh release upload "$RELEASE_TAG" build/release/*
+          else
+            gh release create "$RELEASE_TAG" build/release/* --target "$RELEASE_COMMIT" --latest \
+              --title "Maine en route $version" --notes-file "docs/notes-${version%.*}.md"
+          fi
+          gh release view "$RELEASE_TAG" --json url,tagName,isDraft,assets --jq '{url,tagName,isDraft,assets:[.assets[].name]}'
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.verify_release.outcome == 'success'
+        with:
+          name: verified-release-assets
+          path: build/release/
+          if-no-files-found: error
+          retention-days: 7
