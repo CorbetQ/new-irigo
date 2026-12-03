@@ -76,13 +76,22 @@ export async function platforms(db: Reader, stop: Stop) {
 
 export async function platformServices(db: Reader, ids: string[]) {
   if (!ids.length) return [];
-  return db.all<{ stop: string; route: string }>(`
-    SELECT DISTINCT x.stop, t.route FROM times x JOIN trips t ON t.id = x.trip
+  return db.all<{ stop: string; route: string; terminus: string | null }>(`
+    SELECT x.stop, t.route, coalesce(nullif(trim(t.headsign), ''), (
+      SELECT s.name FROM times last JOIN stops s ON s.id = last.stop
+      WHERE last.trip = t.id ORDER BY last.seq DESC LIMIT 1
+    )) AS terminus FROM times x JOIN trips t ON t.id = x.trip
     WHERE x.stop IN (${ids.map(() => '?').join(',')}) AND x.pickup = 0
       AND EXISTS (SELECT 1 FROM times next WHERE next.trip = x.trip AND next.seq > x.seq)
-    ORDER BY t.route
+    GROUP BY x.stop, t.route, terminus
+    ORDER BY count(*) DESC, t.route, terminus
   `, ids);
 }
+
+export const tripTerminus = (db: Reader, trip: string) => db.first<{ name: string }>(`
+  SELECT s.name FROM times last JOIN stops s ON s.id = last.stop
+  WHERE last.trip = ? ORDER BY last.seq DESC LIMIT 1
+`, [trip]);
 
 export type Departure = {
   trip: string; route: string; stop: string; stopName: string; headsign: string; scheduled: number; time: number; live: boolean;

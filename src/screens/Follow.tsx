@@ -14,7 +14,7 @@ import {
   sharedPlatformDeparture, stagesFor, stopWindow, walkingAdvance, walkingFrame, walkingInstructions,
   type LocationFix, type LocationPair, type Stage,
 } from '../data/navigation';
-import { angers, departures, getStop, meters, platforms, platformServices, rideVisits } from '../data/network';
+import { angers, departures, getStop, meters, platforms, platformServices, rideVisits, tripTerminus } from '../data/network';
 import { predictions, type Prediction } from '../data/realtime';
 import { useTransit } from '../data/state';
 import { stationFeatures, stationFrame } from '../data/station-plan';
@@ -219,10 +219,22 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
       const selected = await getStop(timetable.reader, ride.boardStop);
       if (!selected) return null;
       const bays = await platforms(timetable.reader, selected);
-      const routes = await platformServices(timetable.reader, bays.map((bay) => bay.id));
-      return { selected, bays, routes };
+      const [routes, fallback] = await Promise.all([
+        platformServices(timetable.reader, bays.map((bay) => bay.id)),
+        ride.headsign.trim() ? null : tripTerminus(timetable.reader, ride.tripId),
+      ]);
+      const direction = ride.headsign.trim() || fallback?.name || 'Direction non renseignée';
+      const signed = bays.map((bay) => {
+        const services = routes.filter((item) => item.stop === bay.id);
+        if (bay.id === selected.id) return { ...bay, direction, services };
+        const pair = services.find((item) => item.route === ride.route && item.terminus && item.terminus !== direction)
+          ?? services.find((item) => item.terminus);
+        return { ...bay, direction: pair?.terminus || 'Autre quai', services };
+      });
+      return { selected: { ...selected, direction }, bays: signed };
     })();
-  }, [timetable, ride.boardStop]);
+  }, [timetable, ride.boardStop, ride.headsign, ride.route, ride.tripId]);
+  const direction = station?.selected.direction || ride.headsign.trim() || 'Direction non renseignée';
   const { value: plan, failed: planFailed } = useQuery(() => station && d.walking
     ? stationFeatures(d.walking, stationFrame(station.selected, station.bays)) : undefined, [station, d.walking]);
   const now = Math.max(d.now, nowSeconds());
@@ -255,7 +267,7 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
       <View style={[styles.planHeader, { backgroundColor: c.coral }]}>
         <Type kind="heading" style={[styles.centerText, { color: c.popInk }]}>{station?.selected.name ?? ride.from}</Type>
         <View style={styles.inline}><Badge line={line} fallback={ride.route} />
-          <Type kind="small" style={[styles.centerText, { color: c.popInk }]}>{`Vers ${ride.headsign || ride.to}`}</Type>
+          <Type kind="small" style={[styles.centerText, styles.waitDirection, { color: c.popInk }]}>{direction}</Type>
         </View>
       </View>
       {station ? <StationPlan selected={station.selected} stops={station.bays} features={plan ?? []}
@@ -267,24 +279,32 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
           style={styles.bayList} contentContainerStyle={styles.bayRows} showsVerticalScrollIndicator={false}>
           {[...station.bays].sort((a, b) => Number(b.id === ride.boardStop) - Number(a.id === ride.boardStop)).map((bay) => {
             const selected = bay.id === ride.boardStop;
-            const routes = [...new Set([
+            const matching = [...new Set([
               ...(selected ? [ride.route] : []),
-              ...station.routes.filter((item) => item.stop === bay.id).map((item) => item.route),
+              ...bay.services.filter((item) => item.terminus === bay.direction).map((item) => item.route),
             ])];
+            const others = [...new Set(bay.services.map((item) => item.route))].filter((id) => !matching.includes(id));
+            const badges = (ids: string[]) => ids.map((id) => {
+              const route = d.lineById.get(id);
+              const color = lineColors(route?.color);
+              const destinations = [...new Set(bay.services.filter((item) => item.route === id).flatMap((item) => item.terminus ? [item.terminus] : []))];
+              const label = [`Ligne ${route?.name ?? id}`, ...destinations].join(', ');
+              return <View key={id} accessible accessibilityLabel={label} style={[styles.miniBadge, { backgroundColor: color.backgroundColor }]}>
+                <Type kind="caption" style={{ color: color.color }}>{route?.name ?? id}</Type>
+              </View>;
+            });
             return <View key={bay.id} style={[styles.bay, { backgroundColor: selected ? c.lime : c.sunken }]}>
-              <Type kind="small" style={[styles.bayLabel, selected && { color: c.popInk, fontWeight: '800' }]}>
-                {`Quai ${bay.code || bay.id}`}
-              </Type>
-              <View style={styles.bayRoutes}>
-                {!!routes.length ? routes.map((id) => {
-                  const route = d.lineById.get(id);
-                  const color = lineColors(route?.color);
-                  return <View key={id} style={[styles.miniBadge, { backgroundColor: color.backgroundColor }]}>
-                    <Type kind="caption" style={{ color: color.color }}>{route?.name ?? id}</Type>
-                  </View>;
-                }) : <Type kind="small" muted>Lignes non renseignées</Type>}
+              <View style={styles.bayHead}>
+                <Type kind="small" style={[styles.bayLabel, selected && { color: c.popInk, fontWeight: '800' }]}>
+                  {bay.direction}
+                </Type>
+                <View style={styles.bayRoutes}>{badges(matching)}</View>
+                {selected ? <MapPin size={17} strokeWidth={stroke.activeIcon} color={c.popInk} /> : null}
               </View>
-              {selected ? <MapPin size={17} strokeWidth={stroke.activeIcon} color={c.popInk} /> : null}
+              {others.length ? <View style={styles.bayRoutes}>
+                <Type kind="caption" style={{ color: selected ? c.popInk : c.muted }}>Autres lignes</Type>
+                {badges(others)}
+              </View> : null}
             </View>;
           })}
         </ScrollView>}
@@ -297,7 +317,6 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   }
   return <View style={styles.waiting}>
     <View style={styles.waitMain}>
-      <Type kind="small" muted>{`Quai ${station?.selected.code || ride.boardStop}`}</Type>
       <View style={[styles.timer, { backgroundColor: c.coral }]}>
         <Type kind="title" accessibilityRole="header" style={[styles.timerText, { color: c.popInk }]}>
           {predicted.skipped ? 'Départ indisponible' : countdown(Math.floor(predicted.time - tick))}
@@ -308,7 +327,7 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
         </View> : null}
       </View>
       <View style={styles.inline}><Badge line={line} fallback={ride.route} />
-        <Type kind="heading" style={styles.waitDirection}>{ride.headsign || ride.to}</Type>
+        <Type kind="heading" style={styles.waitDirection}>{direction}</Type>
       </View>
       {other ? <View style={[styles.other, { backgroundColor: c.alertBg }]}>
         <Badge line={d.lineById.get(other.route)} fallback={other.route} />
@@ -461,9 +480,10 @@ const styles = StyleSheet.create({
   bays: { padding: 11, marginHorizontal: 12, marginTop: 8, borderRadius: 20, gap: 8 },
   bayList: { maxHeight: 190 },
   bayRows: { gap: 6 },
-  bay: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 9, paddingVertical: 6, borderRadius: 11, gap: 7 },
-  bayLabel: { minWidth: 64 },
-  bayRoutes: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 4, minWidth: 0 },
+  bay: { paddingHorizontal: 9, paddingVertical: 6, borderRadius: 11, gap: 5 },
+  bayHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  bayLabel: { flex: 1, minWidth: 0, fontWeight: '700' },
+  bayRoutes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, maxWidth: '100%' },
   miniBadge: { paddingHorizontal: 6, paddingVertical: 2, minWidth: 22, alignItems: 'center', borderRadius: 6 },
   waiting: { flex: 1, justifyContent: 'space-between', padding: 16 },
   waitMain: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },

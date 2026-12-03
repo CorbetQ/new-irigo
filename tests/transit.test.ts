@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { Root } from 'protobufjs/light';
 import { category, records, seconds, type SqlValue } from '../src/data/gtfs';
 import { planJourney, scan, type Place } from '../src/data/journey';
-import { departures, metadata, routes, searchStops, type Connection, type Reader } from '../src/data/network';
+import { departures, metadata, platformServices, routes, searchStops, type Connection, type Reader } from '../src/data/network';
 import { decodeFeed, getNotices, isFresh, noticeState, predictions } from '../src/data/realtime';
 import descriptor from '../src/data/gtfs-realtime-schema.json';
 import { clock, localDeparture, serviceDays } from '../src/data/time';
@@ -124,6 +124,9 @@ test('les bases embarquées donnent des départs et un itinéraire sur le résea
     const time = localDeparture(date, '12:15');
     const allRoutes = await routes(db);
     assert.deepEqual(allRoutes.filter((r) => r.mode === 0).map((r) => r.name), ['A', 'B', 'C']);
+    const foch = await platformServices(db, ['1FMBL', '2FMBL']);
+    assert.ok(foch.some((service) => service.stop === '1FMBL' && service.route === 'C' && service.terminus === 'Roseraie'));
+    assert.ok(foch.some((service) => service.stop === '2FMBL' && service.route === 'C' && service.terminus === 'Belle-Beille Campus'));
     const start = (await searchStops(db, 'Ralliement')).find((stop) => stop.id === '1RALL')!;
     const end = (await searchStops(db, 'Belle-Beille Campus')).find((stop) => stop.id === '1BBCA')!;
     assert.ok(start && end);

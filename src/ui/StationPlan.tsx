@@ -9,6 +9,7 @@ import { stroke, useColors } from './theme';
 type Pixel = { x: number; y: number };
 type Box = Pixel & { width: number; height: number };
 type Drawing = PlanFeature & { pixels: Pixel[]; d: string };
+type SignedStop = Stop & { direction: string };
 
 const light = {
   paper: '#FFF4E4', block: '#EADBF0', park: '#E1EDCD', water: '#BFDCE8', street: '#FFFCF5', edge: '#C3A6C8',
@@ -64,6 +65,17 @@ function canPlace(box: Box, width: number, height: number, occupied: Box[]) {
     && !occupied.some((older) => Math.abs(older.x - box.x) < dx + older.width / 2 + 5 && Math.abs(older.y - box.y) < dy + older.height / 2 + 5);
 }
 
+function labelLines(text: string, limit: number) {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(/\s+/)) {
+    if (line && line.length + word.length + 1 > limit) { lines.push(line); line = ''; }
+    line = line ? `${line} ${word}` : word;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
 function drawFeatures(features: PlanFeature[], project: (point: Point) => Pixel, width: number, height: number) {
   return features.flatMap((feature) => {
     const projected = feature.points.map(project);
@@ -78,7 +90,7 @@ function drawFeatures(features: PlanFeature[], project: (point: Point) => Pixel,
 }
 
 export function StationPlan({ stops, selected, features, position }: {
-  stops: Stop[]; selected: Stop; features: PlanFeature[]; position?: Point;
+  stops: SignedStop[]; selected: SignedStop; features: PlanFeature[]; position?: Point;
 }) {
   const c = useColors();
   const colors = c.dark ? dark : light;
@@ -109,14 +121,19 @@ export function StationPlan({ stops, selected, features, position }: {
     const cutoff = Math.min(1, (centerX - 54) / Math.max(1, Math.abs(dx)), (Math.min(centerY, height - centerY) - 48) / Math.max(1, Math.abs(dy)));
     const outside = cutoff < 1;
     const point = outside ? { x: centerX + dx * cutoff, y: centerY + dy * cutoff } : real;
-    const text = active ? `Quai ${stop.code || stop.id}` : stop.code || stop.id;
-    const boxWidth = Math.max(active ? 120 : 56, text.length * (active ? 10 : 8) + (outside ? 30 : 20));
-    const options = outside ? [[0, 0]] : active ? [[40, 44], [-40, 44], [0, -39]]
+    const font = active ? 17 : 13;
+    const extra = outside ? 30 : 22;
+    const available = Math.min(width - 30, active ? 250 : 189);
+    const lines = labelLines(stop.direction, Math.floor((available - extra) / (font * .58)));
+    const boxWidth = Math.min(available, Math.max(active ? 125 : 64, ...lines.map((line) => line.length * font * .58 + extra)));
+    const boxHeight = lines.length * (font + 2) + (active ? 17 : 10);
+    const options = outside ? [[0, 0], [0, -20], [0, 19]] : active ? [[34, 49], [-34, 49], [0, -43]]
       : [[-34, -35], [0, 32], [34, -35], [0, -50], [-45, 37]];
-    const box = options.map(([x, y]) => ({ x: point.x + x, y: point.y + y, width: boxWidth, height: active ? 37 : 27 }))
+    const clampX = (x: number) => Math.max(boxWidth / 2 + 11, Math.min(x, width - boxWidth / 2 - 11));
+    const box = options.map(([x, y]) => ({ x: clampX(point.x + x), y: point.y + y, width: boxWidth, height: boxHeight }))
       .find((candidate) => canPlace(candidate, width, height, occupied));
     if (box) occupied.push(box);
-    return { point, box, active, outside, text, id: stop.id, angle: Math.atan2(dy, dx) * 180 / Math.PI };
+    return { point, box, active, outside, lines, font, id: stop.id, angle: Math.atan2(dy, dx) * 180 / Math.PI };
   });
   const mainStreet = streets.filter(({ name }) => name).sort((a, b) => nearestSegment(a, center).distance - nearestSegment(b, center).distance)[0];
   const mainName = mainStreet?.name?.replace(/^Boulevard /, 'Bd ').replace(/^Avenue /, 'Av. ');
@@ -132,7 +149,7 @@ export function StationPlan({ stops, selected, features, position }: {
       ));
     }}>
     <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox={`0 0 ${width} ${height}`} accessible accessibilityRole="image"
-      accessibilityLabel={`Plan de ${selected.name}, quai ${selected.code || selected.id} mis en évidence`}>
+      accessibilityLabel={`Plan de ${selected.name}, quai direction ${selected.direction} mis en évidence`}>
       {layer('green').map(({ id, d }) => <Path key={id} d={d} fill={colors.park} />)}
       {layer('water').map(({ id, d, area }) => <Path key={id} d={d} fill={area ? colors.water : 'none'} stroke={colors.water} strokeWidth={12} />)}
       {layer('building').map(({ id, d }) => <Path key={id} d={d} fill={colors.block} stroke={colors.block} strokeWidth={3} strokeLinejoin="round" />)}
@@ -167,7 +184,7 @@ export function StationPlan({ stops, selected, features, position }: {
         <Circle cx={here.x} cy={here.y} r={12} fill="#2382D0" opacity={.22} />
         <Circle cx={here.x} cy={here.y} r={6} fill="#2382D0" stroke="#FFFFFF" strokeWidth={2} />
       </G> : null}
-      {[...markers].reverse().map(({ id, point, box, active, outside, text, angle }) => <G key={id}>
+      {[...markers].reverse().map(({ id, point, box, active, outside, lines, font, angle }) => <G key={id}>
         {active ? <Circle cx={point.x} cy={point.y} r={22} fill={c.lime} opacity={.62} /> : null}
         {!outside && box ? <Line x1={point.x} y1={point.y} x2={box.x} y2={box.y} stroke={active ? c.popInk : c.primary} strokeWidth={active ? 4 : 2.5} /> : null}
         {!outside ? <Circle cx={point.x} cy={point.y} r={active ? 11 : 6.5} fill={active ? c.lime : c.surface}
@@ -175,8 +192,9 @@ export function StationPlan({ stops, selected, features, position }: {
         {box ? <G>
           <Rect x={box.x - box.width / 2} y={box.y - box.height / 2} width={box.width} height={box.height}
             rx={active ? 15 : 10} fill={active ? c.lime : c.surface} stroke={active ? c.popInk : c.primary} strokeWidth={active ? 3.8 : 2.2} />
-          <MapText x={box.x + (outside ? 7 : 0)} y={box.y + (active ? 6 : 4.5)} textAnchor="middle"
-            fill={active ? c.popInk : c.ink} fontSize={active ? 18 : 13} fontWeight="800">{text}</MapText>
+          {lines.map((text, index) => <MapText key={index} x={box.x + (outside ? 8 : 0)}
+            y={box.y + font / 3 + (index - (lines.length - 1) / 2) * (font + 2)} textAnchor="middle"
+            fill={active ? c.popInk : c.ink} fontSize={font} fontWeight="800">{text}</MapText>)}
           {outside ? <G rotation={angle} originX={box.x - box.width / 2 + 13} originY={box.y}>
             <Path d={`M${box.x - box.width / 2 + 9},${box.y - 4}l8,4l-8,4z`} fill={c.primary} />
           </G> : null}
