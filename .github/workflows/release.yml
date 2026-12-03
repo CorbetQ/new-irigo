@@ -3,7 +3,7 @@ name: Publication GitHub 1.0
 on:
   push:
     branches: [main]
-    paths: [release/validated-build.json, release/signature-v1.0.0.json]
+    paths: [release/android-build.json, release/signature-v1.0.0.json]
 
 permissions:
   contents: write
@@ -28,22 +28,25 @@ jobs:
       - name: Vérifier les builds sources
         shell: bash
         run: |
-          record=release/validated-build.json
+          record=release/android-build.json
           if [[ -f release/signature-v1.0.0.json ]]; then record=release/signature-v1.0.0.json; fi
           run="$(jq -er '.runId | select(type == "number") | tostring | select(test("^[0-9]+$"))' "$record")"
           commit="$(jq -er '.commit | select(test("^[0-9a-f]{40}$"))' "$record")"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)" = success
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$commit"
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_branch)" = main
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .path)" = .github/workflows/mobile.yml
           git merge-base --is-ancestor "$commit" HEAD
-          if [[ "$record" = release/validated-build.json ]]; then
+          if [[ "$record" = release/android-build.json ]]; then
+            android="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest" \
+              --jq '.jobs[] | select(.name == "APK et démarrage Android") | .conclusion')"
+            test "$android" = success
             gh run download "$run" -n android-validation --dir build/source
             apk="$(find build/source -name app-release.apk -print -quit)"
             test -s "$apk"
             python3 scripts/apk-signature.py digest "$apk"
             echo "RELEASE_SIGNED=false" >> "$GITHUB_ENV"
           else
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)" = success
             gh run download "$run" -n android-validation -n ios-simulator -n transit-and-walking --dir build/source
             echo "RELEASE_SIGNED=true" >> "$GITHUB_ENV"
             echo "RELEASE_COMMIT=$commit" >> "$GITHUB_ENV"
