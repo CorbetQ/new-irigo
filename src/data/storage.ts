@@ -4,14 +4,17 @@ import { Directory } from 'expo-file-system';
 import { DATA_SCHEMA, GTFS, importGtfs, type ImportDatabase } from './gtfs';
 import { metadata, type Metadata, type Reader } from './network';
 import { compactDate, nowSeconds, parisDate } from './time';
+import { activeFollow } from './personal-store';
 
 const bundled = 'irigo-bundled-v1.db';
 const walking = 'irigo-walking-v3.db';
 const pointer = 'active-transit-v1';
 const candidateName = /^irigo-update-\d+\.db$/;
 
-export type LocalNetwork = { reader: Reader; info: Metadata };
+export type LocalNetwork = { reader: Reader; info: Metadata; name: string };
 export { Storage };
+let latest: LocalNetwork | undefined;
+let pinned: { name: string; network: Promise<LocalNetwork> } | undefined;
 
 function reader(db: SQLite.SQLiteDatabase): Reader {
   return {
@@ -27,15 +30,16 @@ async function openTransit(name: string): Promise<LocalNetwork> {
     const version = await r.first<{ user_version: number }>('PRAGMA user_version');
     const info = await metadata(r);
     if (version?.user_version !== DATA_SCHEMA || !info.start || !info.end) throw new Error('Horaires illisibles');
-    return { reader: r, info };
+    return { reader: r, info, name };
   } catch (error) {
     await db.closeAsync();
     throw error;
   }
 }
 
-export async function loadLocal() {
+async function loadTransit() {
   const current = await Storage.getItem(pointer);
+  if (latest?.name === (current ?? bundled)) return { transit: latest, current };
   let transit: LocalNetwork | undefined;
   if (current && candidateName.test(current)) {
     try { transit = await openTransit(current); } catch { await Storage.removeItem(pointer); }
@@ -44,12 +48,29 @@ export async function loadLocal() {
     await SQLite.importDatabaseFromAssetAsync(bundled, { assetId: require('../../assets/transit.db') });
     transit = await openTransit(bundled);
   }
+  latest = transit;
+  return { transit, current };
+}
+
+export async function transitForFollow(name?: string) {
+  if (name && (name === bundled || candidateName.test(name))) {
+    if (latest?.name === name) return latest;
+    if (pinned?.name !== name) pinned = { name, network: openTransit(name) };
+    const selection = pinned;
+    try { return await selection.network; } catch { if (pinned === selection) pinned = undefined; }
+  }
+  return (await loadTransit()).transit;
+}
+
+export async function loadLocal() {
+  const { transit, current } = await loadTransit();
   await SQLite.importDatabaseFromAssetAsync(walking, { assetId: require('../../assets/walking.db') });
   const footsteps = reader(await SQLite.openDatabaseAsync(walking));
   try {
+    const followed = (await activeFollow())?.timetableName;
     const directory = new Directory(SQLite.defaultDatabaseDirectory);
     for (const file of directory.list()) {
-      if (file.name === 'irigo-walking-v2.db' || (candidateName.test(file.name) && file.name !== current)) {
+      if (file.name === 'irigo-walking-v2.db' || (candidateName.test(file.name) && file.name !== current && file.name !== followed)) {
         await SQLite.deleteDatabaseAsync(file.name);
       }
     }
@@ -89,7 +110,8 @@ export async function retrieveTransit(current: LocalNetwork, signal: AbortSignal
       return null;
     }
     await Storage.setItem(pointer, name);
-    return { reader: r, info };
+    latest = { reader: r, info, name };
+    return latest;
   } catch (error) {
     await db.closeAsync();
     await SQLite.deleteDatabaseAsync(name);

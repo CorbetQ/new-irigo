@@ -1,9 +1,9 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
-import { Accessibility, ArrowDownUp, ArrowRight, Clock3, Footprints, LocateFixed, MapPin, Route as RouteIcon, Search } from 'lucide-react-native';
-import { groupStops, getStop, hasDate, meters, searchStops } from '../data/network';
-import { planJourney, searchAddresses, type Journey, type Place } from '../data/journey';
+import { Accessibility, ArrowDownUp, ArrowRight, Clock3, Footprints, Route as RouteIcon } from 'lucide-react-native';
+import { getStop, hasDate, meters } from '../data/network';
+import { planJourney, type Journey, type Place } from '../data/journey';
 import { useTransit } from '../data/state';
 import type { LocalNetwork } from '../data/storage';
 import { useFollow } from '../data/follow-state';
@@ -12,69 +12,20 @@ import { clock, compactDate, localDeparture, nowSeconds, parisDate } from '../da
 import { Badge, Button, Card, Chip, Empty, Field, Loading, NetworkError, PageTitle, Row, Screen, Section, Type, Warning } from '../ui/components';
 import { routeTone, stroke, useColors } from '../ui/theme';
 import { TransitMap } from '../ui/TransitMap';
-import { useQuery } from './shared';
+import { PlaceField } from './PlaceField';
+import { usePlaces } from '../data/places-state';
+import { completedTrip } from '../data/personal-store';
+import { discoveryPlace } from '../data/discovery';
 
-function PlaceField({ title, value, onChange, active = false }: {
-  title: string; value?: Place; onChange: (place?: Place) => void; active?: boolean;
+function Result({ option, preferred, timetable, origin, destination }: {
+  option: Journey; preferred: boolean; timetable?: LocalNetwork; origin?: Place; destination?: Place;
 }) {
-  const d = useTransit();
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
-  const [addresses, setAddresses] = useState<Place[]>([]);
-  const [addressFailed, setAddressFailed] = useState(false);
-  const { value: stops } = useQuery(() => d.network && open && query.trim().length >= 2
-    ? searchStops(d.network.reader, query, 14) : undefined, [d.network, query, open]);
-
-  useEffect(() => {
-    setAddresses([]);
-    setAddressFailed(false);
-    if (!open || query.trim().length < 3) return;
-    const controller = new AbortController();
-    const debounce = setTimeout(() => {
-      void searchAddresses(query.trim(), controller.signal).then((result) => {
-        if (!controller.signal.aborted) setAddresses(result);
-      }).catch(() => { if (!controller.signal.aborted) setAddressFailed(true); });
-    }, 420);
-    return () => { clearTimeout(debounce); controller.abort(); };
-  }, [open, query]);
-
-  function select(place: Place) {
-    onChange(place);
-    setQuery('');
-    setOpen(false);
-    Keyboard.dismiss();
-  }
-
-  return <View style={styles.fieldGroup}>
-    <Type kind="small" accessibilityRole="header">{title}</Type>
-    <Field icon={active ? LocateFixed : MapPin}
-      accessibilityLabel={`${title}, arrêt ou adresse`} placeholder="Arrêt ou adresse"
-      value={value && !open ? value.name : query} onFocus={() => { setOpen(true); setQuery(value?.name ?? query); }}
-      onChangeText={(text) => { setQuery(text); if (value) onChange(undefined); }}
-      onSubmitEditing={() => {
-        const first = stops?.[0];
-        if (first) select({ ...first, stop: first.id });
-        else if (addresses[0]) select(addresses[0]);
-      }} />
-    {active && open ? <Chip tone="live" onPress={() => {
-      if (d.position) select({ ...d.position, name: 'Ma position' });
-      else void d.locate((point) => select({ ...point, name: 'Ma position' }));
-    }}>{d.positionState === 'busy' ? 'Recherche de votre position' : 'Utiliser ma position'}</Chip> : null}
-    {open && query.trim().length >= 2 && (!!stops?.length || !!addresses.length) ? <Card>
-      {groupStops(stops ?? [], 5).map((stop, i) => <Row key={stop.id} divider={i > 0} title={stop.name} subtitle="Arrêt"
-        icon={MapPin} onPress={() => select({ ...stop, stop: stop.id })} />)}
-      {addresses.map((address, i) => <Row key={`${address.name}/${i}`} divider={i > 0 || !!stops?.length}
-        title={address.name} subtitle="Adresse" icon={Search} onPress={() => select(address)} />)}
-    </Card> : null}
-    {open && addressFailed ? <Type kind="small" muted>Les adresses en ligne sont indisponibles. La recherche d’arrêts reste disponible.</Type> : null}
-  </View>;
-}
-
-function Result({ option, preferred, timetable }: { option: Journey; preferred: boolean; timetable?: LocalNetwork }) {
   const { lineById } = useTransit();
   const follow = useFollow();
   const c = useColors();
   const [detailed, setDetailed] = useState(preferred);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState(false);
   const duration = Math.max(1, Math.ceil((option.arrival - option.departure) / 60));
   const connections = Math.max(0, option.boardings - 1);
   const firstLine = option.legs.find((leg) => leg.kind === 'ride');
@@ -93,10 +44,13 @@ function Result({ option, preferred, timetable }: { option: Journey; preferred: 
     {option.wheelchair ? wheelchairDetailsKnown(option)
       ? <Chip tone="live">Accessibilité renseignée</Chip>
       : <Warning text="Les obstacles connus sont écartés. Certains tronçons ou quais restent à vérifier." /> : null}
-    <Button title="Suivre ce trajet" icon={RouteIcon} primary onPress={() => {
-      follow.start(option, timetable);
-      router.push('/suivi');
+    <Button title="Suivre ce trajet" icon={RouteIcon} primary disabled={starting} onPress={() => {
+      setStarting(true);
+      setStartError(false);
+      void follow.start(option, timetable, origin, destination).then(() => router.push('/suivi'))
+        .catch(() => setStartError(true)).finally(() => setStarting(false));
     }} />
+    {startError ? <Warning text="Le suivi n’a pas pu démarrer. Réessaie." /> : null}
     <Chip pressed={detailed} onPress={() => setDetailed(!detailed)}>{detailed ? 'Masquer les étapes' : 'Voir les étapes'}</Chip>
     {detailed ? <View>
       {option.legs.map((leg, i) => <Row key={i} divider={i > 0}
@@ -112,8 +66,9 @@ function Result({ option, preferred, timetable }: { option: Journey; preferred: 
 }
 
 export function JourneyScreen() {
-  const { stop } = useLocalSearchParams<{ stop?: string }>();
+  const { stop, place, discovery, repeat } = useLocalSearchParams<{ stop?: string; place?: string; discovery?: string; repeat?: string }>();
   const d = useTransit();
+  const { places } = usePlaces();
   const [origin, setOrigin] = useState<Place>();
   const [destination, setDestination] = useState<Place>();
   const [scheduled, setScheduled] = useState(false);
@@ -127,6 +82,7 @@ export function JourneyScreen() {
   const request = useRef(0);
   const plannedTimetable = useRef<LocalNetwork>(undefined);
   const seeded = useRef(false);
+  const seedDestination = useRef(false);
   useEffect(() => {
     if (!stop || !d.network || seeded.current) return;
     seeded.current = true;
@@ -134,6 +90,26 @@ export function JourneyScreen() {
       if (value) setOrigin((current) => current ?? { ...value, stop: value.id });
     }).catch(() => {});
   }, [stop, d.network]);
+  useEffect(() => {
+    if (seedDestination.current) return;
+    const saved = places?.find((item) => item.id === place);
+    const target = saved ? { lat: saved.lat, lon: saved.lon, name: saved.label, stop: saved.stop } : discovery ? discoveryPlace(discovery) : undefined;
+    if (target) {
+      seedDestination.current = true;
+      setDestination((current) => current ?? target);
+    }
+  }, [discovery, place, places]);
+  useEffect(() => {
+    if (!repeat) return;
+    let active = true;
+    void completedTrip(repeat).then((trip) => {
+      if (!active || !trip) return;
+      setOrigin((current) => current ?? trip.from.place);
+      setDestination((current) => current ?? trip.to.place);
+      setWheelchair(trip.wheelchair);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [repeat]);
   useEffect(() => () => { request.current++; }, []);
 
   function reset() {
@@ -184,11 +160,11 @@ export function JourneyScreen() {
   return <Screen details>
     <PageTitle title="Itinéraire" back />
     {d.loadError ? <NetworkError /> : !d.network ? <Loading /> : null}
-    <PlaceField title="Départ" value={origin} active onChange={(place) => { reset(); setOrigin(place); }} />
+    <PlaceField title="Départ" value={origin} active personal onChange={(place) => { reset(); setOrigin(place); }} />
     <Button title="Inverser le départ et l’arrivée" icon={ArrowDownUp} onPress={() => {
       reset(); setOrigin(destination); setDestination(origin); Keyboard.dismiss();
     }} />
-    <PlaceField title="Arrivée" value={destination} onChange={(place) => { reset(); setDestination(place); }} />
+    <PlaceField title="Arrivée" value={destination} personal onChange={(place) => { reset(); setDestination(place); }} />
     <View style={styles.tags}>
       <Chip pressed={!scheduled} onPress={() => { reset(); setScheduled(false); }}>Partir maintenant</Chip>
       <Chip pressed={scheduled} onPress={() => { reset(); setScheduled(true); }}>Programmer</Chip>
@@ -208,7 +184,8 @@ export function JourneyScreen() {
     {attempted && !result.length ? <Empty title="Aucun trajet trouvé dans les cinq prochaines heures"
       text="Essayez une autre heure ou choisissez des arrêts proches de votre départ et de votre destination." /> : null}
     {result.length ? <Section title="Itinéraires proposés">{result.map((item, index) =>
-      <Result key={`${item.arrival}/${item.boardings}/${item.departure}`} option={item} preferred={index === 0} timetable={plannedTimetable.current} />
+      <Result key={`${item.arrival}/${item.boardings}/${item.departure}`} option={item} preferred={index === 0} timetable={plannedTimetable.current}
+        origin={origin} destination={destination} />
     )}</Section> : null}
     {!attempted && !busy ? <Type kind="small" muted><RouteIcon size={15} strokeWidth={stroke.icon} /> Calcul sur le téléphone · bus, tram et marche</Type> : null}
   </Screen>;

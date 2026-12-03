@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { House, Route, Settings2, Megaphone } from 'lucide-react-native';
+import { House, Map, Route, Settings2, Megaphone } from 'lucide-react-native';
 import { StyleSheet } from 'react-native';
 import { stroke, useColors } from '../../src/ui/theme';
 import { BounceIn, useReducedMotion } from '../../src/ui/motion';
@@ -25,6 +25,7 @@ export default function TabNavigation() {
   }}>
     <Tabs.Screen name="index" options={{ title: 'Accueil', tabBarIcon: tab(House, c.lime), tabBarButtonTestID: 'tab-home' }} />
     <Tabs.Screen name="lignes" options={{ title: 'Lignes', tabBarIcon: tab(Route, c.turquoise), tabBarButtonTestID: 'tab-lines' }} />
+    <Tabs.Screen name="map" options={{ title: 'Carte', tabBarIcon: tab(Map, c.turquoise), tabBarButtonTestID: 'tab-map' }} />
     <Tabs.Screen name="infos" options={{ title: 'Infos', tabBarIcon: tab(Megaphone, c.coral), tabBarButtonTestID: 'tab-info' }} />
     <Tabs.Screen name="options" options={{ title: 'Options', tabBarIcon: tab(Settings2, c.lavender), tabBarButtonTestID: 'tab-options' }} />
   </Tabs>;

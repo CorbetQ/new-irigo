@@ -1,0 +1,56 @@
+import type { Place } from './journey';
+import { around, groupStops, type Reader, type Stop } from './network';
+
+type PointOfInterest = Place & { id: string; category: string; idea: string; source: string };
+const gardens = 'https://www.angers.fr/vivre-a-angers/la-nature-a-angers/les-parcs-et-jardins-publics/patrimoine/parcs-et-jardins/';
+const museums = 'https://musees.angers.fr/lieux/';
+export const discoveryPlaces: PointOfInterest[] = [
+  { id: 'chateau', name: 'Château d’Angers', lat: 47.46938, lon: -.55822, category: 'Patrimoine',
+    idea: 'Lève les yeux vers les tours de schiste et de tuffeau. À l’intérieur, la tapisserie de l’Apocalypse change d’échelle.',
+    source: 'https://www.chateau-angers.fr/' },
+  { id: 'david', name: 'Galerie David d’Angers', lat: 47.469261, lon: -.556091, category: 'Culture',
+    idea: 'Des sculptures monumentales et une abbatiale sous verrière. Regarde aussi au-dessus des statues.',
+    source: `${museums}galerie-david-d-angers/index.html` },
+  { id: 'lurcat', name: 'Musée Jean-Lurçat', lat: 47.478054, lon: -.557043, category: 'Culture',
+    idea: 'Traverse les siècles en quelques salles, entre l’ancien hôpital Saint-Jean et les grandes tapisseries contemporaines.',
+    source: `${museums}musee-jean-lurcat-et-de-la-tapisserie-contemporaine/index.html` },
+  { id: 'le-quai', name: 'Le Quai', lat: 47.47213, lon: -.56415, category: 'Culture',
+    idea: 'Fais un détour par la cale de la Savatte. D’ici, le château et la cathédrale se retrouvent dans le même cadre.',
+    source: 'https://www.lequai-angers.eu/infos-pratiques' },
+  { id: 'jardin-mail', name: 'Jardin du Mail', lat: 47.47148, lon: -.54521, category: 'Plein air',
+    idea: 'Trouve le kiosque et la fontaine, puis offre-toi le luxe de ne pas regarder l’heure du prochain tram.',
+    source: `${gardens}jardin-du-mail/index.html` },
+  { id: 'jardin-plantes', name: 'Jardin des Plantes', lat: 47.47496, lon: -.54417, category: 'Plein air',
+    idea: 'Quitte les boulevards pour les allées du jardin botanique. Un bon test pour savoir si tes pas savent ralentir.',
+    source: `${gardens}jardin-des-plantes/index.html` },
+  { id: 'arboretum', name: 'Arboretum Gaston-Allard', lat: 47.44899, lon: -.54539, category: 'Plein air',
+    idea: 'Repère les arbres qui viennent de loin, puis cherche les sculptures dans le parc.',
+    source: `${gardens}parc-de-l-arboretum-gaston-allard/index.html` },
+  { id: 'lac-maine', name: 'Parc du lac de Maine', lat: 47.46098, lon: -.59525, category: 'Plein air',
+    idea: 'Va prendre l’air au bord de l’eau. Les oiseaux sont les seuls à décider de leur horaire de passage.',
+    source: 'https://www.angers.fr/vivre-a-angers/la-nature-a-angers/les-parcs-et-jardins-publics/les-horaires-des-parcs/index.html' },
+  { id: 'museum', name: 'Muséum des sciences naturelles', lat: 47.47436, lon: -.54704, category: 'Culture',
+    idea: 'Un détour pour les curieux de nature, des fossiles aux collections du vivant.',
+    source: `${museums}museum-des-sciences-naturelles/index.html` },
+];
+
+export const discoveryPlace = (id: string) => discoveryPlaces.find((place) => place.id === id);
+export type Discovery = { place: PointOfInterest; stop: Stop & { distance: number } };
+
+export async function discoveries(db: Reader): Promise<Discovery[]> {
+  const pairs = await Promise.all(discoveryPlaces.map(async (place) => ({
+    place, stop: groupStops(await around(db, place, 650), 1)[0],
+  })));
+  return pairs.filter(({ stop }) => !!stop);
+}
+
+export function chooseDiscovery(pool: Discovery[], lastStop?: string, random = Math.random) {
+  const groups = new Map<string, Discovery[]>();
+  for (const item of pool) groups.set(item.stop.name, [...(groups.get(item.stop.name) ?? []), item]);
+  const all = [...groups.keys()];
+  const different = all.filter((stop) => stop !== lastStop);
+  const stops = different.length ? different : all;
+  if (!stops.length) return;
+  const options = groups.get(stops[Math.floor(random() * stops.length)])!;
+  return options[Math.floor(random() * options.length)];
+}

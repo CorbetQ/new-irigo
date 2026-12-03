@@ -11,7 +11,9 @@
       "bundleIdentifier": "io.github.corbetq.newirigo",
       "buildNumber": "1",
       "supportsTablet": true,
-      "config": { "usesNonExemptEncryption": false }
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "io.github.corbetq.newirigo",
@@ -25,14 +27,26 @@
       "expo-router",
       "expo-sqlite",
       "@maplibre/maplibre-react-native",
-      ["expo-location", {
-        "locationWhenInUsePermission": "Maine en route utilise votre position pour trouver les arrêts les plus proches et préparer votre trajet."
-      }],
-      ["expo-splash-screen", {
-        "image": "./assets/adaptive-icon.png",
-        "imageWidth": 132,
-        "backgroundColor": "#241039"
-      }]
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Maine en route utilise votre position pour trouver les arrêts proches et suivre votre trajet.",
+          "locationAlwaysAndWhenInUsePermission": "Si vous l’activez pour un trajet, Maine en route utilise votre position sur l’écran verrouillé jusqu’à l’arrivée ou l’arrêt du suivi.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/adaptive-icon.png",
+          "imageWidth": 132,
+          "backgroundColor": "#241039"
+        }
+      ],
+      "expo-notifications",
+      "expo-background-task",
+      "expo-widgets"
     ]
   }
 }

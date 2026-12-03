@@ -9,17 +9,19 @@ import { Chip, Type } from './components';
 type MapLine = { id: string; path: Point[]; color: string; width?: number; opacity?: number };
 type Frame = { center: Point; zoom: number };
 type Vehicle = Point & { id: string };
+type MapPlace = Point & { id: string; label: string };
 const credits = '© OpenStreetMap · OpenFreeMap';
 const emptyStyle = (color: string): StyleSpecification => ({
   version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': color } }],
 });
 
 export function TransitMap({
-  center, zoom = 13, height = 265, fill = false, stops = [], routes = [], vehicles = [], position,
-  frame, recenter = 0, reducedMotion = false, onStop, onPan,
+  center, zoom = 13, height = 265, fill = false, stops = [], routes = [], vehicles = [], places = [], position,
+  frame, recenter = 0, reducedMotion = false, onStop, onPlace, onPan, onPin,
 }: {
   center: Point; zoom?: number; height?: number; fill?: boolean; stops?: Stop[]; routes?: MapLine[]; vehicles?: Vehicle[];
-  frame?: Frame; recenter?: number; reducedMotion?: boolean; position?: Point; onStop?: (id: string) => void; onPan?: (point: Point) => void;
+  frame?: Frame; recenter?: number; reducedMotion?: boolean; position?: Point; places?: MapPlace[];
+  onStop?: (id: string) => void; onPlace?: (id: string) => void; onPan?: (point: Point) => void; onPin?: (point: Point) => void;
 }) {
   const c = useColors();
   const camera = useRef<CameraRef>(null);
@@ -50,6 +52,11 @@ export function TransitMap({
       type: 'Feature', geometry: { type: 'Point', coordinates: [position.lon, position.lat] }, properties: {},
     }] : [],
   }), [position]);
+  const placeFeatures = useMemo<FeatureCollection<GeoPoint>>(() => ({
+    type: 'FeatureCollection', features: places.map(({ id, lat, lon, label }) => ({
+      type: 'Feature', id, properties: { id, label }, geometry: { type: 'Point', coordinates: [lon, lat] },
+    })),
+  }), [places]);
 
   const view = frame?.center ?? center;
   const zoomLevel = frame?.zoom ?? zoom;
@@ -69,6 +76,7 @@ export function TransitMap({
       logo={false} attribution={false} scaleBar={false}
       onDidFailLoadingMap={() => setUnavailable(true)}
       onDidFinishLoadingMap={focus}
+      onLongPress={onPin ? ({ nativeEvent: { lngLat: [lon, lat] } }) => onPin({ lat, lon }) : undefined}
       onRegionDidChange={frame || onPan ? (event) => {
         if (frame && event.nativeEvent.userInteraction) browsing.current = true;
         if (onPan) void map.current?.getCenter().then(([lon, lat]) => onPan({ lon, lat })).catch(() => {});
@@ -92,6 +100,13 @@ export function TransitMap({
         <Layer id="vehicle-points" type="circle" paint={{
           'circle-radius': 5, 'circle-color': c.accent, 'circle-stroke-color': '#503318', 'circle-stroke-width': 1.5,
         }} />
+      </GeoJSONSource>
+      <GeoJSONSource id="saved-places" data={placeFeatures} onPress={onPlace ? (event) => {
+        const id = event.nativeEvent.features[0]?.properties?.id;
+        if (typeof id === 'string') onPlace(id);
+      } : undefined}>
+        <Layer id="saved-places-halo" type="circle" paint={{ 'circle-radius': 14, 'circle-color': c.primary, 'circle-opacity': .24 }} />
+        <Layer id="saved-places-pin" type="circle" paint={{ 'circle-radius': 9, 'circle-color': c.lime, 'circle-stroke-width': 3, 'circle-stroke-color': c.popInk }} />
       </GeoJSONSource>
       <GeoJSONSource id="my-place" data={positionFeature}>
         <Layer id="location-point" type="circle" paint={{ 'circle-radius': 7, 'circle-color': '#145CC2', 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2.5 }} />

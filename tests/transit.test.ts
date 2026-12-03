@@ -3,12 +3,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Root } from 'protobufjs/light';
 import { category, records, seconds, type SqlValue } from '../src/data/gtfs';
+import { discoveries } from '../src/data/discovery';
 import { planJourney, scan, type Place } from '../src/data/journey';
 import { departures, metadata, platformServices, routes, searchStops, type Connection, type Reader } from '../src/data/network';
 import { decodeFeed, getNotices, isFresh, noticeState, predictions } from '../src/data/realtime';
 import descriptor from '../src/data/gtfs-realtime-schema.json';
 import { clock, localDeparture, serviceDays } from '../src/data/time';
 import { cityBackdropFeatures, stationFeatures, stationFrame } from '../src/data/station-plan';
+import { favoritePlatforms } from '../src/data/traffic';
 import { badgeColors, contrast, routeTone } from '../src/ui/palette';
 
 const feedType = Root.fromJSON(descriptor).lookupType('transit_realtime.FeedMessage');
@@ -142,6 +144,10 @@ test('les bases embarquées donnent des départs et un itinéraire sur le résea
     const foch = await platformServices(db, ['1FMBL', '2FMBL']);
     assert.ok(foch.some((service) => service.stop === '1FMBL' && service.route === 'C' && service.terminus === 'Roseraie'));
     assert.ok(foch.some((service) => service.stop === '2FMBL' && service.route === 'C' && service.terminus === 'Belle-Beille Campus'));
+    assert.ok((await favoritePlatforms(db, ['1FMBL'])).includes('2FMBL'));
+    const destinations = await discoveries(db);
+    assert.ok(destinations.length >= 7 && new Set(destinations.map(({ stop }) => stop.name)).size >= 6);
+    assert.ok(destinations.every(({ stop }) => stop.distance <= 650));
     const filtered = await departures(db, info, ['1FMBL', '2FMBL'], time, undefined, undefined, 5, 24, time, 'Roseraie');
     assert.ok(filtered.length && filtered.every((item) => item.headsign === 'Roseraie' && item.stop === '1FMBL'));
     const start = (await searchStops(db, 'Ralliement')).find((stop) => stop.id === '1RALL')!;

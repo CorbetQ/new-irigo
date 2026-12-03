@@ -1,13 +1,15 @@
 import { useState } from 'react';
+import { router } from 'expo-router';
 import { Linking, StyleSheet, View } from 'react-native';
-import { ArrowUpRight, Construction, Megaphone } from 'lucide-react-native';
+import { ArrowUpRight, Bell, Construction, Megaphone } from 'lucide-react-native';
 import { isFresh, noticeState, type Notice } from '../data/realtime';
 import { getStop } from '../data/network';
 import { useQuery } from './shared';
 import { useTransit } from '../data/state';
 import { clock, displayDate } from '../data/time';
-import { Badge, Button, Card, Chip, Empty, PageTitle, Screen, Section, Type, Warning } from '../ui/components';
+import { Badge, Button, Card, Chip, Empty, IconButton, PageTitle, Screen, Section, Type, Warning } from '../ui/components';
 import { stroke, useColors } from '../ui/theme';
+import { affectsFavorites, favoritePlatforms } from '../data/traffic';
 
 export function NoticeCard({ notice }: { notice: Notice }) {
   const { lineById, now, network } = useTransit();
@@ -40,21 +42,24 @@ export function NoticeCard({ notice }: { notice: Notice }) {
 const filters = ['Toutes', 'Travaux', 'Mouvements sociaux', 'Incidents', 'Autres perturbations'];
 
 export function Info() {
-  const { notices, live, now, prefs, lines } = useTransit();
+  const { notices, live, now, prefs, lines, network } = useTransit();
   const [filter, setFilter] = useState('Toutes');
   const [favorite, setFavorite] = useState(false);
   const [line, setLine] = useState('');
+  const { value: favoriteStops } = useQuery(() => network && favorite && prefs.stops.length
+    ? favoritePlatforms(network.reader, prefs.stops) : undefined, [network, favorite, prefs.stops]);
   const fresh = isFresh(live.alert, 'alert', now);
   const relevantLines = new Set(notices.flatMap((notice) => notice.routes));
   const selected = notices.filter((item) =>
     (filter === 'Toutes' || item.category === filter) &&
-    (!favorite || item.general || item.routes.some((id) => prefs.lines.includes(id)) || item.stops.some((id) => prefs.stops.includes(id))) &&
+    (!favorite || affectsFavorites(item, { lines: prefs.lines, stops: favoriteStops ?? prefs.stops })) &&
     (!line || item.general || item.routes.includes(line)));
   const active = selected.filter((item) => noticeState(item, now) === 'active');
   const upcoming = selected.filter((item) => noticeState(item, now) === 'upcoming');
   const stamp = live.alert?.header.timestamp;
   return <Screen refresh>
-    <PageTitle title="Infos trafic" subtitle={fresh ? 'État du réseau Irigo' : undefined} />
+    <PageTitle title="Infos trafic" subtitle={fresh ? 'État du réseau Irigo' : undefined}
+      action={<IconButton title="Notifications trafic" icon={Bell} selected={prefs.traffic !== 'off'} onPress={() => router.push('/traffic-settings')} />} />
     {!fresh ? <Warning text={stamp ? `Dernières alertes enregistrées le ${displayDate(stamp)} à ${clock(stamp)}. Actualisation indisponible.`
       : 'Les alertes en direct sont indisponibles pour le moment.'} /> : null}
     <View style={styles.filters}>

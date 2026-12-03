@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import {
   Accessibility, ArrowDown, ArrowLeft, ArrowRight, Check, Clock, Footprints, List,
-  LocateFixed, Map as MapIcon, MapPin, TramFront,
+  LocateFixed, Map as MapIcon, MapPin, Radio, TramFront,
 } from 'lucide-react-native';
 import { useFollow } from '../data/follow-state';
 import { transferFootsteps, type Ride, type Walk, type WalkPart } from '../data/journey';
@@ -427,14 +427,16 @@ export function FollowScreen() {
         <Type kind="body" style={{ color: modeInk }}>{stage ? headings[stage.kind] : session ? 'Arrivée' : 'Suivi'}</Type>
         {stage && session ? <Type kind="caption" style={{ color: modeInk }}>{session.index + 1}/{stages.length}</Type> : null}
       </View>
-      {stage && (unavailable || stage.kind === 'walk') ? <IconButton title={unavailable ? 'Activer la localisation dans les réglages' : 'Recentrer la vue'}
-        icon={LocateFixed} onPress={() => unavailable ? void Linking.openSettings() : setRecenter(recenter + 1)} />
-        : <View style={styles.headerSpace} />}
+      {stage ? <View style={styles.headerActions}>
+        {unavailable || stage.kind === 'walk' ? <IconButton title={unavailable ? 'Activer la localisation dans les réglages' : 'Recentrer la vue'}
+          icon={LocateFixed} onPress={() => unavailable ? void Linking.openSettings() : setRecenter(recenter + 1)} /> : null}
+        <IconButton title="Suivi en direct" icon={Radio} selected={session?.liveMode !== 'off'} onPress={() => router.push('/live-settings')} />
+      </View> : <View style={styles.headerSpace} />}
     </View>
     {!stage ? <View style={styles.finish}>
       <Type kind="title" style={styles.centerText}>{session ? 'Bien arrivé !' : 'Aucun trajet en cours'}</Type>
       <Button primary icon={session ? Check : ArrowRight} title={session ? 'Terminer le suivi' : 'Choisir un itinéraire'}
-        onPress={() => { follow.clear(); router.dismissTo(session ? '/' : '/journey'); }} />
+        onPress={() => { void follow.clear().then(() => router.dismissTo(session ? '/' : '/journey')).catch(() => {}); }} />
     </View> : <BounceIn identity={session!.index} reduced={reduced} style={styles.grow}>
       {stage.kind === 'walk' ? <WalkingMode key={session!.index} leg={stage.leg}
         platformNext={stages[session!.index + 1]?.kind === 'platform'} {...mode} />
@@ -448,6 +450,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 15, paddingVertical: 8, gap: 8 },
   headerSpace: { width: 44 },
+  headerActions: { flexDirection: 'row', gap: 5 },
   mode: { flexDirection: 'row', alignItems: 'center', borderRadius: 24, paddingHorizontal: 14, paddingVertical: 8, gap: 7 },
   grow: { flex: 1, minWidth: 0 },
   center: { alignItems: 'center', gap: 3 },

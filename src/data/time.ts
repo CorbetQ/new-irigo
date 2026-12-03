@@ -8,7 +8,9 @@ export const displayDate = (epochSeconds: number) => dateFormat.format(epochSeco
 export const clock = (epochSeconds: number) => clockFormat.format(epochSeconds * 1000);
 export const nowSeconds = () => Math.floor(Date.now() / 1000);
 export const compactDate = (date: Temporal.PlainDate) => date.toString().replaceAll('-', '');
-export const parisDate = (seconds: number) => Temporal.Instant.fromEpochMilliseconds(seconds * 1000).toZonedDateTimeISO(zone).toPlainDate();
+const parisInstant = (seconds: number) => Temporal.Instant.fromEpochMilliseconds(seconds * 1000).toZonedDateTimeISO(zone);
+export const parisDate = (seconds: number) => parisInstant(seconds).toPlainDate();
+export const parisHour = (seconds: number) => parisInstant(seconds).hour;
 
 export function serviceDays(start: number, end: number, maxTime: number) {
   const dates: { date: string; weekday: number; epoch: number }[] = [];

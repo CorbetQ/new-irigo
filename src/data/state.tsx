@@ -5,27 +5,13 @@ import { routes, type Point, type Reader, type Route } from './network';
 import { fetchFeed, getNotices, type Feed, type LiveData } from './realtime';
 import { loadLocal, retrieveTransit, Storage, type LocalNetwork } from './storage';
 import { compactDate, nowSeconds, parisDate } from './time';
+import { defaults, preferencesKey, readPreferences, type Preferences, type ThemeMode, type TrafficScope } from './preferences';
+import { sendTrafficAlerts, setTrafficRefresh } from './notifications';
 
-type ThemeMode = 'system' | 'light' | 'dark';
-type Preferences = { theme: ThemeMode; lines: string[]; stops: string[] };
 type PositionState = 'idle' | 'busy' | 'denied' | 'error' | 'ready';
-const defaults: Preferences = { theme: 'system', lines: [], stops: [] };
-const preferencesKey = 'preferences-v1';
 const lastStaticCheck = 'static-check-v1';
 const cachedAlerts = 'cached-alerts-v1';
 const kinds = ['trip', 'alert', 'vehicle'] as const;
-
-function readPreferences(raw: string | null): Preferences {
-  if (!raw) return defaults;
-  try {
-    const data = JSON.parse(raw) as Partial<Preferences>;
-    return {
-      theme: data.theme === 'light' || data.theme === 'dark' ? data.theme : 'system',
-      lines: Array.isArray(data.lines) ? data.lines.filter((id) => typeof id === 'string') : [],
-      stops: Array.isArray(data.stops) ? data.stops.filter((id) => typeof id === 'string') : [],
-    };
-  } catch { return defaults; }
-}
 
 function useDataState() {
   const [network, setNetwork] = useState<LocalNetwork>();
@@ -43,6 +29,7 @@ function useDataState() {
   const [refreshing, setRefreshing] = useState(false);
   const realtimeRequest = useRef<AbortController | null>(null);
   const staticRequest = useRef<AbortController | null>(null);
+  const savingPrefs = useRef<Promise<void>>(Promise.resolve());
 
   const refresh = useCallback(async () => {
     if (realtimeRequest.current || AppState.currentState === 'background') return;
@@ -137,8 +124,18 @@ function useDataState() {
   }, [checkStatic, refresh]);
 
   useEffect(() => {
-    if (preferencesLoaded) void Storage.setItem(preferencesKey, JSON.stringify(prefs)).catch(() => {});
+    if (preferencesLoaded) savingPrefs.current = savingPrefs.current.then(() => Storage.setItem(preferencesKey, JSON.stringify(prefs))).catch(() => {});
   }, [prefs, preferencesLoaded]);
+
+  useEffect(() => {
+    if (preferencesLoaded) void setTrafficRefresh(prefs.traffic !== 'off').catch(() => {});
+  }, [preferencesLoaded, prefs.traffic]);
+
+  useEffect(() => {
+    if (preferencesLoaded && prefs.traffic !== 'off') {
+      void savingPrefs.current.then(() => sendTrafficAlerts(live.alert, prefs)).catch(() => {});
+    }
+  }, [live.alert, preferencesLoaded, prefs]);
 
   async function locate(next?: (point: Point) => void) {
     if (positionState === 'busy') return;
@@ -169,6 +166,7 @@ function useDataState() {
     loadError, retryLoad: () => setActive((value) => value + 1),
     now, live, notices, prefs, position, positionState, locate, refresh, refreshing, checkStatic,
     setTheme: (theme: ThemeMode) => setPrefs((old) => ({ ...old, theme })),
+    setTraffic: (traffic: TrafficScope) => setPrefs((old) => ({ ...old, traffic })),
     toggle: (type: 'lines' | 'stops', id: string) => setPrefs((old) => ({
       ...old, [type]: old[type].includes(id) ? old[type].filter((value) => value !== id) : [...old[type], id],
     })),

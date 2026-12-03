@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
-import { Database, ExternalLink, MapPin, Moon, TramFront } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { Bell, Bookmark, Database, ExternalLink, History, MapPin, Moon, Sparkles, TramFront } from 'lucide-react-native';
 import { Linking, StyleSheet, View } from 'react-native';
 import { getStop } from '../data/network';
 import { useTransit } from '../data/state';
@@ -25,6 +26,15 @@ export function Options() {
         )}
       </View>
     </Card></Section>
+    <Section title="Mes trajets"><Card>
+      <Row icon={History} title="Historique des trajets" onPress={() => router.push('/trips')} />
+      <Row divider icon={Sparkles} title="Mon récap annuel" onPress={() => router.push('/recap')} />
+    </Card></Section>
+    <Card>
+      <Row icon={Bookmark} title="Mes lieux" onPress={() => router.push('/places')} />
+      <Row divider icon={Bell} title="Notifications trafic" subtitle={d.prefs.traffic === 'off' ? 'Désactivées'
+        : d.prefs.traffic === 'favorites' ? 'Mes favoris' : 'Tout le réseau'} onPress={() => router.push('/traffic-settings')} />
+    </Card>
     <Section title="Mes favoris">
       {favorites.length || stops?.some(Boolean) ? <Card>
         {favorites.map((line, i) => <Row key={line.id} divider={i > 0} leading={<Badge line={line} />} title={line.label}

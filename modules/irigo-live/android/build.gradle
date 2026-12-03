@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'io.github.corbetq.irigolive'
+version = '1.0.0'
+
+android {
+  namespace 'io.github.corbetq.irigolive'
+}
+
+dependencies {
+  implementation 'androidx.core:core:1.17.0'
+}

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ArrowRight, ArrowUpRight, LocateFixed, MapPin, Search, Star, TramFront } from 'lucide-react-native';
+import { ArrowRight, ArrowUpRight, Dices, LocateFixed, MapPin, Search, Star, TramFront } from 'lucide-react-native';
 import { Image, StyleSheet, View } from 'react-native';
 import { useMemo } from 'react';
 import { angers, around, departures, getStop, groupStops, hasDate, meters, shapePoints, variants } from '../data/network';
@@ -70,6 +70,7 @@ export function Home() {
       </View>
       <View style={styles.heroActions}>
         <Button title="Chercher un itinéraire" icon={ArrowRight} trailing primary onPress={() => router.push('/journey')} />
+        <Button title="J’ai de la chance" icon={Dices} onPress={() => router.push('/discover')} />
         {session ? <Button title="Reprendre mon trajet" icon={TramFront} onPress={() => router.push('/suivi')} /> : null}
       </View>
     </BounceIn>
@@ -111,7 +112,7 @@ export function Home() {
         : d.network ? <Empty title="Aucun arrêt à proximité" action="Rechercher un arrêt" onPress={() => router.push('/search')} /> : null}
     </Section>
 
-    <Section title="La carte du réseau" action={<IconButton title="Ouvrir la carte du réseau" icon={ArrowUpRight} onPress={() => router.push('/map')} />}>
+    <Section title="La carte du réseau" action={<IconButton title="Ouvrir la carte du réseau" icon={ArrowUpRight} onPress={() => router.navigate('/map')} />}>
       <TransitMap center={center} stops={nearby?.slice(0, 100)} routes={tram} vehicles={vehicles} position={d.position} onStop={stopPage} />
       {vehicles.length ? <Type kind="small" muted>Les points orange indiquent des véhicules en temps réel.</Type> : null}
     </Section>
