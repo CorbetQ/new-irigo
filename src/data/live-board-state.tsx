@@ -11,7 +11,8 @@ function useBoardsState() {
   const [loadError, setLoadError] = useState(false);
   const [syncError, setSyncError] = useState(false);
   const [resume, setResume] = useState(0);
-  const tick = boards?.some(({ enabled }) => enabled) ? Math.floor(now / 30) : 0;
+  const enabled = !!boards?.some((board) => board.enabled);
+  const tick = enabled ? Math.floor(now / 30) : 0;
   const feed = tick ? live.trip : undefined;
 
   const reload = useCallback(async () => {
@@ -28,14 +29,14 @@ function useBoardsState() {
   }, [reload]);
 
   useEffect(() => {
-    if (!boards || (AppState.currentState !== 'active' && AppState.currentState !== null)) return;
+    if (!boards || (enabled && !network) || (AppState.currentState !== 'active' && AppState.currentState !== null)) return;
     let active = true;
     void syncLiveBoards({ network, foreground: true, feed, refreshTask: true }).then(
       () => { if (active) setSyncError(false); },
       () => { if (active) setSyncError(true); },
     );
     return () => { active = false; };
-  }, [boards, network, feed, tick, resume]);
+  }, [boards, enabled, network, feed, tick, resume]);
 
   async function save(board: LiveBoard) {
     await writeLiveBoard({ ...board, updatedAt: Date.now() });
