@@ -4,11 +4,12 @@ set -euo pipefail
 app=io.github.corbetq.newirigo
 mkdir -p build
 adb install -r android/app/build/outputs/apk/release/app-release.apk
+adb logcat -c
 adb shell am start -W -n "$app/.MainActivity"
 
 screen_contains() {
   local expected="$1"
-  local contents
+  local attempt contents
   for attempt in {1..18}; do
     if adb shell uiautomator dump /sdcard/maine-ui.xml >/dev/null 2>&1 &&
       contents="$(adb shell cat /sdcard/maine-ui.xml)" && [[ "$contents" == *"$expected"* ]]; then
@@ -17,7 +18,14 @@ screen_contains() {
     sleep 3
   done
   printf 'Élément attendu à l’écran : %s\n' "$expected" >&2
-  adb logcat -d -t 300 AndroidRuntime:E ReactNativeJS:E '*:S'
+  adb exec-out screencap -p > build/android-smoke-failure.png
+  adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+  adb pull /sdcard/maine-ui.xml build/android-smoke-failure.xml >/dev/null 2>&1 || true
+  if [[ -s build/android-smoke-failure.xml ]]; then
+    python3 -c 'import sys, xml.etree.ElementTree as ET; print([node.attrib.get(key) for node in ET.parse(sys.argv[1]).iter("node") for key in ("text", "content-desc") if node.attrib.get(key)])' build/android-smoke-failure.xml || true
+  fi
+  adb logcat -d -b crash
+  adb logcat -d -s AndroidRuntime:V ReactNative:V ReactNativeJS:V Expo:V ExpoModulesCore:V
   return 1
 }
 

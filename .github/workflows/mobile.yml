@@ -105,6 +105,13 @@ jobs:
           disable-animations: true
           script: bash scripts/smoke-android.sh
       - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-smoke-failure
+          path: build/android-smoke-failure.*
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
         with:
           name: android-validation
           path: |
