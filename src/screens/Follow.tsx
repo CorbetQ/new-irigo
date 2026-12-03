@@ -366,20 +366,27 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
       {visits?.length ? stopWindow(visits, index).map((visit, offset, shown) => {
         const destination = visit.seq === ride.alightSeq;
         const current = offset === 0;
-        return <View key={visit.seq} style={[styles.visit, destination && { backgroundColor: c.lavender }]}>
+        const liveStop = current && progress.live && manual === undefined;
+        return <View key={visit.seq} style={[styles.visit, current && styles.currentVisit,
+          destination ? { backgroundColor: c.lavender } : current && { backgroundColor: c.sunken }]}>
           <View style={styles.rail}>
             {offset > 0 ? <View style={[styles.railLine, styles.railAbove, { backgroundColor: tint }]} /> : null}
             {offset < shown.length - 1 ? <View style={[styles.railLine, styles.railBelow, { backgroundColor: tint }]} /> : null}
-            {current && progress.live && manual === undefined ? <LiveDot color={tint} reduced={reduced} />
-              : <View style={[styles.railDot, { borderColor: tint, backgroundColor: destination ? c.popInk : current ? tint : c.surface }]} />}
+            <View style={[styles.railDot, current && styles.currentDot, {
+              borderColor: tint, backgroundColor: destination ? c.popInk : c.surface,
+            }]}>
+              {liveStop ? <LiveDot color={tint} reduced={reduced} /> : null}
+              {current && !liveStop ? <View style={[styles.railCore, { backgroundColor: tint }]} /> : null}
+            </View>
           </View>
           <View style={styles.grow}>
-            <Type kind={current ? 'heading' : 'body'} style={destination ? { color: c.popInk } : undefined}>{visit.name}</Type>
-            {destination || current || visit.skipped ? <Type kind="caption" muted={!destination} style={destination ? { color: c.popInk } : undefined}>
+            <Type style={[styles.visitName, destination && styles.destinationName, current && styles.currentName,
+              destination && { color: c.popInk }]}>{visit.name}</Type>
+            {destination || current || visit.skipped ? <Type kind="small" muted={!destination} style={[styles.visitNote, destination && { color: c.popInk }]}>
               {visit.skipped ? 'Non desservi' : destination ? 'Descendre ici' : 'Arrêt actuel'}
             </Type> : null}
           </View>
-          {!visit.skipped ? <Type kind="small" muted={!destination} style={destination ? { color: c.popInk } : undefined}>{clock(visit.arrival)}</Type> : null}
+          {!visit.skipped ? <Type kind="small" muted={!destination} style={[styles.visitTime, destination && { color: c.popInk }]}>{clock(visit.arrival)}</Type> : null}
         </View>;
       }) : failed || visits ? <Warning text="La liste des arrêts est indisponible." /> : <Loading label="Chargement des arrêts" />}
     </ScrollView>
@@ -468,13 +475,21 @@ const styles = StyleSheet.create({
   wave: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
   dot: { width: 11, height: 11, borderRadius: 6 },
   rideHead: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 12, padding: 10, borderRadius: 20, gap: 8 },
-  timeline: { paddingHorizontal: 13, paddingTop: 7, paddingBottom: 7 },
-  visit: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 7, paddingVertical: 9, borderRadius: 14, gap: 9 },
-  rail: { width: 31, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  timeline: { paddingHorizontal: 12, paddingVertical: 9 },
+  visit: { minHeight: 66, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 9, paddingVertical: 9, borderRadius: 18, gap: 12 },
+  currentVisit: { minHeight: 88 },
+  visitName: { fontSize: 21, fontWeight: '800', letterSpacing: -.45 },
+  currentName: { fontSize: 30, fontWeight: '900', letterSpacing: -1 },
+  destinationName: { fontSize: 25, fontWeight: '900', letterSpacing: -.65 },
+  visitNote: { fontWeight: '800' },
+  visitTime: { fontWeight: '700', fontVariant: ['tabular-nums'] },
+  rail: { width: 40, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   railLine: { position: 'absolute', width: stroke.timeline },
   railAbove: { top: -9, bottom: '50%' },
   railBelow: { top: '50%', bottom: -9 },
-  railDot: { width: 20, height: 20, borderRadius: 10, borderWidth: 4 },
+  railDot: { width: 27, height: 27, borderRadius: 14, borderWidth: 6, alignItems: 'center', justifyContent: 'center' },
+  currentDot: { width: 37, height: 37, borderRadius: 19, borderWidth: 7 },
+  railCore: { width: 11, height: 11, borderRadius: 6 },
   rideExit: { flexDirection: 'row', alignItems: 'center', padding: 10, marginHorizontal: 12, borderRadius: 19, gap: 10 },
   finish: { flex: 1, justifyContent: 'center', padding: 20, gap: 18 },
 });

@@ -24,7 +24,7 @@ export function useColors() {
 
 export const spacing = { xs: 6, sm: 10, md: 16, lg: 22, xl: 30 };
 export const radius = { field: 16, card: 22, pill: 999 };
-export const stroke = { border: 2, icon: 2.6, activeIcon: 3, route: 6, timeline: 9 };
+export const stroke = { border: 2, icon: 2.6, activeIcon: 3, route: 6, timeline: 16 };
 
 export function lineColors(color?: string | null) {
   const hex = color && /^[A-Fa-f0-9]{6}$/.test(color) ? color : '6633AB';
