@@ -1,6 +1,6 @@
 {
   "name": "new-irigo",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "main": "expo-router/entry",
   "engines": {
@@ -31,6 +31,7 @@
     "@expo/ui": "~58.1.0",
     "@js-temporal/polyfill": "0.5.1",
     "@maplibre/maplibre-react-native": "11.5.2",
+    "@react-native-community/datetimepicker": "9.2.1",
     "expo": "~58.1.1",
     "expo-asset": "~58.0.15",
     "expo-background-task": "~58.0.14",

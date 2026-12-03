@@ -4,12 +4,15 @@ import { test } from 'node:test';
 import { Root } from 'protobufjs/light';
 import { category, records, seconds, type SqlValue } from '../src/data/gtfs';
 import { discoveries, discoveryPlaces } from '../src/data/discovery';
+import { departureDestination } from '../src/data/destination';
+import { lineItineraries } from '../src/data/itineraries';
 import { planJourney, scan, type Place } from '../src/data/journey';
+import { journeyMap } from '../src/data/journey-map';
 import { boardActivity, type LiveBoard } from '../src/data/live-board';
 import { departures, metadata, platformServices, routes, searchStops, type Connection, type Reader } from '../src/data/network';
 import { decodeFeed, getNotices, isFresh, noticeState, predictions } from '../src/data/realtime';
 import descriptor from '../src/data/gtfs-realtime-schema.json';
-import { clock, localDeparture, serviceDays } from '../src/data/time';
+import { clock, localDeparture, parisDate, serviceDays } from '../src/data/time';
 import { cityBackdropFeatures, stationFeatures, stationFrame } from '../src/data/station-plan';
 import { favoritePlatforms } from '../src/data/traffic';
 import { badgeColors, contrast, routeTone } from '../src/ui/palette';
@@ -176,9 +179,47 @@ test('les bases embarquées donnent des départs et un itinéraire sur le résea
     const result = await planJourney(db, reader(graph), info, { ...start, stop: start.id }, { ...end, stop: end.id }, time, time);
     assert.ok(result[0]?.arrival > time);
     assert.ok(result.some((option) => option.legs.some((leg) => leg.kind === 'ride')));
+    const option = result.find((item) => item.legs.some((leg) => leg.kind === 'ride'))!;
+    const trace = await journeyMap(db, reader(graph), option, start, end);
+    assert.equal(trace.length, option.legs.length);
+    assert.ok(trace.some((leg) => leg.route && leg.path.length > 2 && !leg.approximate));
     const offline = await planJourney(db, reader(graph), info,
       { name: 'Quai de la Savatte', lat: 47.47267, lon: -.55801 },
       { name: 'Quai Ligny', lat: 47.47069, lon: -.55683 }, time, time);
     assert.ok(offline.some((option) => option.legs.some((leg) => leg.kind === 'walk' && (leg.trace?.length ?? 0) > 5)));
   } finally { transit.close(); graph.close(); }
+});
+
+test('les passages de la 9 restent sur leur direction et les branches gardent leurs propres départs', async () => {
+  const transit = new DatabaseSync('assets/transit.db', { readOnly: true });
+  try {
+    const db = reader(transit);
+    const info = await metadata(db);
+    const day = parisDate(localDeparture(`${info.start.slice(0, 4)}-${info.start.slice(4, 6)}-${info.start.slice(6, 8)}`, '12:00'));
+    const weekday = day.dayOfWeek > 5 ? day.add({ days: 8 - day.dayOfWeek }) : day;
+    const time = localDeparture(weekday.toString(), '00:00');
+    const line9 = await lineItineraries(db, '09');
+    assert.equal(line9.length, 2);
+    assert.equal(line9[0].label, 'Écouflant Éventard');
+    assert.ok(line9[0].stops.some(({ name }) => name === 'Hippodrome'));
+    for (const direction of line9) {
+      const items = await departures(db, info, [direction.stops[0].id], time, undefined, '09', 24, 200, time, undefined,
+        (departure) => direction.tripIds.has(departure.trip));
+      const hints = items.map(({ headsign, via }) => departureDestination(headsign, via));
+      assert.deepEqual(new Set(hints.map(({ name }) => name)), new Set([direction.label]));
+      assert.deepEqual(new Set(hints.map(({ via }) => via)), new Set([undefined, 'Hippodrome', 'ZI']));
+    }
+
+    const branches = await lineItineraries(db, '08');
+    assert.equal(branches.length, 4);
+    assert.ok(branches.some(({ label }) => label === 'Sorges'));
+    const towardsMoulin = branches.find(({ label }) => label.includes('Moulin-Marcille'))!;
+    const stop = towardsMoulin.stops[0].id;
+    const unfiltered = await departures(db, info, [stop], time, undefined, '08', 24, 200);
+    assert.ok(unfiltered.some(({ headsign }) => headsign === 'SORGES'));
+    const filtered = await departures(db, info, [stop], time, undefined, '08', 24, 200, time, undefined,
+      (item) => towardsMoulin.tripIds.has(item.trip));
+    assert.ok(filtered.length && filtered.every(({ headsign }) => headsign !== 'SORGES'));
+    for (const id of ['10', '11']) assert.ok((await lineItineraries(db, id)).length >= 4);
+  } finally { transit.close(); }
 });

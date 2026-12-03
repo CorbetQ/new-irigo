@@ -20,6 +20,13 @@ const terminalName = `coalesce(nullif(trim(t.headsign), ''), (
   SELECT s.name FROM times last JOIN stops s ON s.id = last.stop
   WHERE last.trip = t.id ORDER BY last.seq DESC LIMIT 1
 ))`;
+// The line 9 feed omits the via from inbound headsigns. Those workings
+// still include distinct stops at the Hippodrome and industrial park.
+const lineNineVia = `(
+  SELECT CASE WHEN v.name = 'Hippodrome' THEN 'Hippodrome' ELSE 'ZI' END
+  FROM times p JOIN stops v ON v.id = p.stop WHERE p.trip = t.id
+  AND v.name IN ('Hippodrome', 'Scania', 'Pomanjou', 'Bouzinac') ORDER BY p.seq LIMIT 1
+)`;
 const dayServices = `
   WITH active AS (
     SELECT service FROM calendar
@@ -93,20 +100,27 @@ export const tripTerminus = (db: Reader, trip: string) => db.first<{ name: strin
   SELECT s.name FROM times last JOIN stops s ON s.id = last.stop
   WHERE last.trip = ? ORDER BY last.seq DESC LIMIT 1
 `, [trip]);
+export const lineNineTripVia = (db: Reader, trip: string) => db.first<{ via: string | null }>(
+  `SELECT ${lineNineVia} AS via FROM trips t WHERE t.id = ? AND t.route = '09'`, [trip],
+);
 
 export type Departure = {
-  trip: string; route: string; stop: string; stopName: string; headsign: string; scheduled: number; time: number; live: boolean;
+  trip: string; route: string; stop: string; stopName: string; headsign: string; scheduled: number; time: number; live: boolean; via?: string | null;
 };
 
-export async function departures(db: Reader, meta: Metadata, ids: string[], at: number, live?: Feed, line?: string, hours = 5, max = 18, referenceNow = at, direction?: string) {
+export async function departures(
+  db: Reader, meta: Metadata, ids: string[], at: number, live?: Feed, line?: string, hours = 5, max = 18, referenceNow = at,
+  direction?: string, include?: (departure: Departure) => boolean,
+) {
   if (!ids.length || !hasDate(meta, compactDate(parisDate(at)))) return [];
   const predict = predictions(live, referenceNow);
   const end = at + hours * 3600;
   const days = serviceDays(at, end, +meta.maxTime).filter((day) => hasDate(meta, day.date));
   const records = await Promise.all(days.map(async ({ date, weekday, epoch }) => {
-    const rows = await db.all<{ trip: string; seq: number; stop: string; stopName: string; route: string; headsign: string; departure: number }>(`
+    const rows = await db.all<{ trip: string; seq: number; stop: string; stopName: string; route: string; headsign: string; departure: number; via: string | null }>(`
       ${dayServices}
-      SELECT x.trip, x.seq, x.stop, s.name AS stopName, t.route, ${terminalName} AS headsign, x.departure
+      SELECT x.trip, x.seq, x.stop, s.name AS stopName, t.route, ${terminalName} AS headsign, x.departure,
+        CASE WHEN t.route = '09' THEN ${lineNineVia} END AS via
       FROM times x JOIN trips t ON t.id = x.trip JOIN stops s ON s.id = x.stop JOIN active a ON a.service = t.service
       WHERE x.stop IN (${ids.map(() => '?').join(',')}) AND x.departure BETWEEN ? AND ?
         AND x.pickup = 0 AND EXISTS (SELECT 1 FROM times next WHERE next.trip = x.trip AND next.seq > x.seq)
@@ -118,7 +132,7 @@ export async function departures(db: Reader, meta: Metadata, ids: string[], at: 
       return !result.skipped && result.time >= at && result.time <= end ? [{ ...row, ...result }] : [];
     });
   }));
-  return records.flat().sort((a, b) => a.time - b.time).slice(0, max);
+  return records.flat().filter((row) => !include || include(row)).sort((a, b) => a.time - b.time).slice(0, max);
 }
 
 export type Connection = {
@@ -188,8 +202,8 @@ export async function variants(db: Reader, id: string) {
 }
 
 export async function variantStops(db: Reader, trip: string) {
-  return db.all<Stop>(`
-    SELECT s.id, s.code, s.name, s.lat, s.lon, s.wheelchair FROM times x JOIN stops s ON s.id = x.stop WHERE x.trip = ? ORDER BY x.seq
+  return db.all<Stop & { seq: number }>(`
+    SELECT s.id, s.code, s.name, s.lat, s.lon, s.wheelchair, x.seq FROM times x JOIN stops s ON s.id = x.stop WHERE x.trip = ? ORDER BY x.seq
   `, [trip]);
 }
 

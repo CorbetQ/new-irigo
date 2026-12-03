@@ -6,7 +6,7 @@ import type { Point, Stop } from '../data/network';
 import { stroke, useColors } from './theme';
 import { Chip, Type } from './components';
 
-type MapLine = { id: string; path: Point[]; color: string; width?: number; opacity?: number };
+type MapLine = { id: string; path: Point[]; color: string; width?: number; opacity?: number; dashed?: boolean };
 type Frame = { center: Point; zoom: number };
 type Vehicle = Point & { id: string };
 type MapPlace = Point & { id: string; label: string };
@@ -17,10 +17,11 @@ const emptyStyle = (color: string): StyleSpecification => ({
 
 export function TransitMap({
   center, zoom = 13, height = 265, fill = false, stops = [], routes = [], vehicles = [], places = [], position,
-  frame, recenter = 0, reducedMotion = false, onStop, onPlace, onPan, onPin,
+  frame, bounds, journeyEnds, recenter = 0, reducedMotion = false, onStop, onPlace, onPan, onPin,
 }: {
   center: Point; zoom?: number; height?: number; fill?: boolean; stops?: Stop[]; routes?: MapLine[]; vehicles?: Vehicle[];
   frame?: Frame; recenter?: number; reducedMotion?: boolean; position?: Point; places?: MapPlace[];
+  bounds?: [number, number, number, number]; journeyEnds?: [Point, Point];
   onStop?: (id: string) => void; onPlace?: (id: string) => void; onPan?: (point: Point) => void; onPin?: (point: Point) => void;
 }) {
   const c = useColors();
@@ -37,7 +38,7 @@ export function TransitMap({
   }), [stops]);
   const routeFeatures = useMemo<FeatureCollection<LineString>>(() => ({
     type: 'FeatureCollection', features: routes.filter((line) => line.path.length >= 2).map((line) => ({
-      type: 'Feature', id: line.id, properties: { color: line.color, width: line.width ?? stroke.route, opacity: line.opacity ?? .96 },
+      type: 'Feature', id: line.id, properties: { color: line.color, width: line.width ?? stroke.route, opacity: line.opacity ?? .96, dashed: !!line.dashed },
       geometry: { type: 'LineString', coordinates: line.path.map((point) => [point.lon, point.lat]) },
     })),
   }), [routes]);
@@ -57,13 +58,22 @@ export function TransitMap({
       type: 'Feature', id, properties: { id, label }, geometry: { type: 'Point', coordinates: [lon, lat] },
     })),
   }), [places]);
+  const endpointFeatures = useMemo<FeatureCollection<GeoPoint>>(() => ({
+    type: 'FeatureCollection', features: (journeyEnds ?? []).map(({ lon, lat }, index) => ({
+      type: 'Feature', properties: { color: index === 0 ? c.lime : c.coral },
+      geometry: { type: 'Point', coordinates: [lon, lat] },
+    })),
+  }), [journeyEnds, c.lime, c.coral]);
 
   const view = frame?.center ?? center;
   const zoomLevel = frame?.zoom ?? zoom;
+  const padding = { top: 38, right: 36, bottom: 42, left: 36 };
   const focus = useCallback(() => {
     if (browsing.current) return;
-    camera.current?.easeTo({ center: [view.lon, view.lat], duration: reducedMotion ? 0 : 470, zoom: zoomLevel });
-  }, [view.lat, view.lon, zoomLevel, reducedMotion]);
+    const duration = reducedMotion ? 0 : 470;
+    if (bounds) camera.current?.fitBounds(bounds, { padding: { top: 38, right: 36, bottom: 42, left: 36 }, duration });
+    else camera.current?.easeTo({ center: [view.lon, view.lat], duration, zoom: zoomLevel });
+  }, [view.lat, view.lon, zoomLevel, reducedMotion, bounds]);
 
   useEffect(() => { browsing.current = false; }, [recenter]);
   useEffect(() => { focus(); }, [focus, recenter]);
@@ -77,15 +87,18 @@ export function TransitMap({
       onDidFailLoadingMap={() => setUnavailable(true)}
       onDidFinishLoadingMap={focus}
       onLongPress={onPin ? ({ nativeEvent: { lngLat: [lon, lat] } }) => onPin({ lat, lon }) : undefined}
-      onRegionDidChange={frame || onPan ? (event) => {
+      onRegionDidChange={frame || bounds || onPan ? (event) => {
         if (event.nativeEvent.userInteraction) browsing.current = true;
         if (onPan) void map.current?.getCenter().then(([lon, lat]) => onPan({ lon, lat })).catch(() => {});
       } : undefined}
     >
-      <Camera ref={camera} initialViewState={{ center: [view.lon, view.lat], zoom: zoomLevel }} minZoom={9} maxZoom={19} />
+      <Camera ref={camera} initialViewState={bounds ? { bounds, padding } : { center: [view.lon, view.lat], zoom: zoomLevel }} minZoom={9} maxZoom={19} />
       <GeoJSONSource id="network-lines" data={routeFeatures}>
-        <Layer type="line" id="network-casing" paint={{ 'line-width': ['+', ['get', 'width'], 4], 'line-color': c.surface, 'line-opacity': ['get', 'opacity'] }} layout={{ 'line-join': 'round', 'line-cap': 'round' }} />
-        <Layer type="line" id="network-path" paint={{ 'line-width': ['get', 'width'], 'line-color': ['get', 'color'], 'line-opacity': ['get', 'opacity'] }} layout={{ 'line-join': 'round', 'line-cap': 'round' }} />
+        <Layer type="line" id="network-casing" filter={['==', ['get', 'dashed'], false]} paint={{ 'line-width': ['+', ['get', 'width'], 4], 'line-color': c.surface, 'line-opacity': ['get', 'opacity'] }} layout={{ 'line-join': 'round', 'line-cap': 'round' }} />
+        <Layer type="line" id="network-path" filter={['==', ['get', 'dashed'], false]} paint={{ 'line-width': ['get', 'width'], 'line-color': ['get', 'color'], 'line-opacity': ['get', 'opacity'] }} layout={{ 'line-join': 'round', 'line-cap': 'round' }} />
+        <Layer type="line" id="walking-path" filter={['==', ['get', 'dashed'], true]} paint={{
+          'line-width': ['get', 'width'], 'line-color': ['get', 'color'], 'line-dasharray': [1, 1.4],
+        }} layout={{ 'line-join': 'round', 'line-cap': 'round' }} />
       </GeoJSONSource>
       <GeoJSONSource id="network-stops" data={stopFeatures} onPress={onStop ? (event) => {
         const id = event.nativeEvent.features[0]?.properties?.id;
@@ -111,6 +124,11 @@ export function TransitMap({
       <GeoJSONSource id="my-place" data={positionFeature}>
         <Layer id="location-point" type="circle" paint={{ 'circle-radius': 7, 'circle-color': '#145CC2', 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2.5 }} />
       </GeoJSONSource>
+      {journeyEnds ? <GeoJSONSource id="journey-ends" data={endpointFeatures}>
+        <Layer id="journey-endpoints" type="circle" paint={{
+          'circle-radius': 8, 'circle-color': ['get', 'color'], 'circle-stroke-width': 3, 'circle-stroke-color': c.popInk,
+        }} />
+      </GeoJSONSource> : null}
     </NativeMap>
     {unavailable ? <View style={styles.status}><Chip>Fond de carte indisponible</Chip></View> : null}
     <Type accessibilityRole="link" kind="caption" onPress={() => void Linking.openURL('https://openfreemap.org/').catch(() => {})}

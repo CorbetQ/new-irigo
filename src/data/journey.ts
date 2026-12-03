@@ -1,4 +1,4 @@
-import { around, connections, getStop, meters, type Connection, type Metadata, type Point, type Reader } from './network';
+import { around, connections, getStop, lineNineTripVia, meters, type Connection, type Metadata, type Point, type Reader } from './network';
 import type { Feed } from './realtime';
 
 export type Place = Point & { name: string; stop?: string };
@@ -11,6 +11,7 @@ export type Ride = {
   kind: 'ride'; from: string; to: string; route: string; headsign: string; departure: number; arrival: number; live: boolean;
   tripId: string; date: string; epoch: number; boardStop: string; boardSeq: number; alightStop: string; alightSeq: number;
   scheduledDeparture: number; vehicleAccess: number; boardAccess: number; alightAccess: number;
+  via?: string;
 };
 export type Leg = Walk | Ride;
 export type Journey = { departure: number; arrival: number; legs: Leg[]; boardings: number; wheelchair?: boolean };
@@ -245,7 +246,19 @@ export async function planJourney(
     connections(db, meta, departure, departure + 5 * 3600, live, now),
     db.all<{ id: string; name: string }>('SELECT id, name FROM stops'),
   ]);
-  return scan(timetable, access.links, exit.links, paths, from, to, departure, new Map(stops.map(({ id, name }) => [id, name])), access.direct, wheelchair);
+  const options = scan(timetable, access.links, exit.links, paths, from, to, departure, new Map(stops.map(({ id, name }) => [id, name])), access.direct, wheelchair);
+  const trips = new Set(options.flatMap((option) => option.legs.flatMap((leg) => leg.kind === 'ride' && leg.route === '09' ? [leg.tripId] : [])));
+  const vias = new Map(await Promise.all([...trips].map(async (trip) => [trip, (await lineNineTripVia(db, trip))?.via] as const)));
+  for (const option of options) for (const leg of option.legs) {
+    if (leg.kind !== 'ride') continue;
+    const via = vias.get(leg.tripId);
+    if (via) leg.via = via;
+  }
+  return options;
+}
+
+export async function walkingTrace(db: Reader, graph: Reader, from: Place, to: Place, wheelchair: boolean) {
+  return (await walkingLinks(graph, db, from, false, wheelchair, to)).direct?.trace;
 }
 
 export async function transferFootsteps(db: Reader, graph: Reader, fromId: string, toId: string, wheelchair: boolean) {

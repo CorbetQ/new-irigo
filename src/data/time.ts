@@ -12,6 +12,14 @@ const parisInstant = (seconds: number) => Temporal.Instant.fromEpochMilliseconds
 export const parisDate = (seconds: number) => parisInstant(seconds).toPlainDate();
 export const parisHour = (seconds: number) => parisInstant(seconds).hour;
 
+export function changeDeparturePart(previous: number, picked: number, part: 'date' | 'time') {
+  const before = parisInstant(previous);
+  const selection = parisInstant(picked);
+  const day = part === 'date' ? selection.toPlainDate() : before.toPlainDate();
+  const time = part === 'time' ? selection.toPlainTime() : before.toPlainTime();
+  return day.toPlainDateTime({ hour: time.hour, minute: time.minute }).toZonedDateTime(zone).epochMilliseconds / 1000;
+}
+
 export function serviceDays(start: number, end: number, maxTime: number) {
   const dates: { date: string; weekday: number; epoch: number }[] = [];
   const first = parisDate(start).subtract({ days: Math.floor(maxTime / 86400) });

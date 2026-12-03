@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, ChevronRight, CircleAlert, Radio, Star, type LucideIcon } from 'lucide-react-native';
 import { useTransit } from '../data/state';
 import type { Departure, Route } from '../data/network';
+import { departureDestination } from '../data/destination';
 import { clock } from '../data/time';
 import { displayFont, radius, routeTone, spacing, stroke, useColors } from './theme';
 import { badgeColors } from './palette';
@@ -130,8 +131,9 @@ export function Field({ icon: Icon, ...props }: TextInputProps & { icon?: Lucide
   </View>;
 }
 
-export function Row({ icon: Icon, leading, title, subtitle, trailing, onPress, divider = false, tint }: {
-  icon?: LucideIcon; leading?: ReactNode; title: string; subtitle?: string; trailing?: ReactNode; onPress?: () => void; divider?: boolean; tint?: string;
+export function Row({ icon: Icon, leading, title, subtitle, trailing, onPress, divider = false, tint, accessibilityLabel }: {
+  icon?: LucideIcon; leading?: ReactNode; title: string; subtitle?: string; trailing?: ReactNode; onPress?: () => void;
+  divider?: boolean; tint?: string; accessibilityLabel?: string;
 }) {
   const c = useColors();
   const items = <>
@@ -143,22 +145,24 @@ export function Row({ icon: Icon, leading, title, subtitle, trailing, onPress, d
     {trailing || (onPress ? <ChevronRight size={18} strokeWidth={stroke.icon} color={c.muted} /> : null)}
   </>;
   const style = [styles.row, tint && { backgroundColor: tint }, divider && { borderTopWidth: stroke.border, borderTopColor: c.border }];
-  return onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [...style, { opacity: pressed ? .65 : 1 }]}>{items}</Pressable>
+  return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} style={({ pressed }) => [...style, { opacity: pressed ? .65 : 1 }]}>{items}</Pressable>
     : <View style={style}>{items}</View>;
 }
 
 export function Departures({ list, now, routes, onStop, absolute = false }: { list: Departure[]; now: number; routes: Map<string, Route>; onStop?: (id: string) => void; absolute?: boolean }) {
   const c = useColors();
   return <Card>{list.map((item, index) => {
+    const destination = departureDestination(item.headsign, item.via);
     const minutes = Math.max(0, Math.ceil((item.time - now) / 60));
     const time = !absolute && minutes < 60 ? minutes === 0 ? 'À quai' : `${minutes} min` : clock(item.time);
     return <Row key={`${item.trip}/${item.stop}/${item.time}`} divider={index > 0}
       leading={<Badge line={routes.get(item.route)} fallback={item.route} />}
       tint={routeTone(routes.get(item.route)?.color, c.dark).soft}
-      title={item.headsign || routes.get(item.route)?.label || 'Départ'} subtitle={item.stopName}
+      title={destination.name || routes.get(item.route)?.label || 'Départ'} subtitle={item.stopName}
       onPress={onStop ? () => onStop(item.stop) : undefined}
       trailing={<View style={styles.departure}>
         <Type style={{ fontVariant: ['tabular-nums'] }}>{time}</Type>
+        {destination.via ? <Type kind="caption" style={styles.via}>{`via ${destination.via}`}</Type> : null}
         <View style={styles.inline}>{item.live ? <Radio size={12} strokeWidth={stroke.icon} color={c.live} /> : null}
           <Type kind="caption" muted={!item.live} style={item.live ? { color: c.live } : undefined}>{item.live ? 'Temps réel' : 'Théorique'}</Type>
         </View>
@@ -220,6 +224,7 @@ const styles = StyleSheet.create({
   row: { minHeight: 65, paddingVertical: 11, paddingHorizontal: 13, flexDirection: 'row', gap: 11, alignItems: 'center' },
   rowIcon: { width: 39, height: 39, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   departure: { alignItems: 'flex-end', maxWidth: '36%' },
+  via: { textAlign: 'right' },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' },
   empty: { gap: spacing.sm, padding: 18 },
   loading: { gap: 10, flexDirection: 'row', alignItems: 'center', minHeight: 54, paddingHorizontal: 14 },

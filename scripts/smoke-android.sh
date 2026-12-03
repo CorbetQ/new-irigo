@@ -39,7 +39,8 @@ tap_label() {
   read -r x y < <(adb shell cat /sdcard/maine-ui.xml | python3 -c '
 import re, sys, xml.etree.ElementTree as ET
 for node in ET.parse(sys.stdin).iter("node"):
-    if sys.argv[1] in (node.get("text"), node.get("content-desc")):
+    labels = [node.get("text") or "", node.get("content-desc") or ""]
+    if any(label == sys.argv[1] or label.startswith(sys.argv[1] + " · ") for label in labels):
         x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
         print((x1 + x2) // 2, (y1 + y2) // 2)
         break
@@ -62,3 +63,14 @@ adb exec-out screencap -p > build/android-live-board.png
 open_screen app-updates 'Version installée'
 open_screen trips 'Voir mon récap annuel'
 open_screen traffic-settings 'Tout le réseau'
+open_screen line/09 'Écouflant Éventard'
+open_screen journey 'Programmer'
+tap_label 'Programmer'
+screen_contains 'Date du départ'
+tap_label 'Date du départ'
+screen_contains 'android:id/button1'
+adb shell input keyevent KEYCODE_BACK
+screen_contains 'Heure du départ'
+tap_label 'Heure du départ'
+screen_contains 'android:id/button1'
+adb shell input keyevent KEYCODE_BACK
