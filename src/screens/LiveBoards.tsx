@@ -53,14 +53,16 @@ export function LiveBoards() {
       : boards.length ? boards.map((board) => {
         const active = board.enabled && current?.find((item) => item.boardId === board.id && item.endsAt > now);
         const rows = active ? active.rows : [];
+        const header = { backgroundColor: active ? c.turquoise : board.enabled ? c.lavender : c.sunken, borderColor: c.border };
+        const heading = { color: board.enabled ? c.popInk : c.ink };
         return <Card key={board.id}>
-          <View style={[styles.boardHeader, { backgroundColor: active ? c.turquoise : c.hero, borderColor: c.border }]}>
+          <View style={[styles.boardHeader, header]}>
             <View style={styles.horizontal}>
-              <Type kind="heading" style={[styles.grow, active && { color: c.popInk }]}>{board.title}</Type>
+              <Type kind="heading" style={[styles.grow, heading]}>{board.title}</Type>
               <Chip tone={active ? 'live' : undefined}>{active ? 'En cours' : board.enabled ? 'Programmé' : 'En pause'}</Chip>
             </View>
-            <Type kind="title" style={active && { color: c.popInk }}>{board.time}</Type>
-            <Type kind="small" style={active && { color: c.popInk }}>{`${daysLabel(board.days)} · ${board.duration} min`}</Type>
+            <Type kind="title" style={heading}>{board.time}</Type>
+            <Type kind="small" style={heading}>{`${daysLabel(board.days)} · ${board.duration} min`}</Type>
           </View>
           {board.lines.map((line, index) => {
             const row = rows[index];

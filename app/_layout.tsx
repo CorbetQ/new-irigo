@@ -21,8 +21,10 @@ function Navigation() {
     function open(response: Notifications.NotificationResponse | null) {
       const request = response?.notification.request;
       const kind = request?.content.data?.kind;
-      if (!request || (kind !== 'traffic' && kind !== 'board') || request.identifier === opened.current) return;
-      opened.current = request.identifier;
+      if (!request || (kind !== 'traffic' && kind !== 'board')) return;
+      const delivery = `${request.identifier}:${response.notification.date}`;
+      if (delivery === opened.current) return;
+      opened.current = delivery;
       router.navigate(kind === 'board' ? '/live-boards' : '/infos');
       void Notifications.clearLastNotificationResponseAsync().catch(() => {});
     }

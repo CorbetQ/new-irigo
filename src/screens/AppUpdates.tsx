@@ -10,7 +10,7 @@ import { Button, Card, Loading, PageTitle, Row, Screen, Type, Warning } from '..
 type InstallResult = 'opened' | 'permission' | 'invalid' | 'unavailable';
 const installer = Platform.OS === 'android' ? requireOptionalNativeModule<{
   install: (version: string, sha256: string, size: number) => Promise<InstallResult>;
-  settings: () => Promise<void>;
+  settings: () => Promise<boolean>;
 }>('IrigoUpdates') : null;
 
 let activeDownload: { name: string; progress: number } | undefined;
@@ -130,7 +130,11 @@ export function AppUpdates() {
       <Button title={installing ? 'Vérification du fichier…' : 'Installer la mise à jour'} icon={ShieldCheck} primary disabled={installing} onPress={() => void install()} />
       {permission ? <View style={{ gap: 8 }}>
         <Warning text="Autorise l’installation depuis Maine en route dans les réglages Android, puis reviens ici pour installer la mise à jour." />
-        <Button title="Réglages d’installation" onPress={() => void installer.settings().catch(() => setError('Les réglages Android sont indisponibles.'))} />
+        <Button title="Réglages d’installation" onPress={() => {
+          void installer.settings().then((opened) => {
+            if (!opened) setError('Les réglages Android sont indisponibles.');
+          }).catch(() => setError('Les réglages Android sont indisponibles.'));
+        }} />
       </View> : null}
     </> : <>
       <Button title={progress === undefined ? `Télécharger · ${Math.round(apk.size / 1_000_000)} Mo` : `Téléchargement · ${progress} %`}

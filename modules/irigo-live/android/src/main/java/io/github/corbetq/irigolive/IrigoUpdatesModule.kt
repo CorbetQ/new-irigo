@@ -44,10 +44,14 @@ class IrigoUpdatesModule : Module() {
     }
 
     AsyncFunction("settings") {
-      val context = appContext.reactContext ?: return@AsyncFunction
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return@AsyncFunction false
+      try {
         context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", context.packageName, null))
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+      } catch (_: android.content.ActivityNotFoundException) {
+        false
       }
     }
   }
