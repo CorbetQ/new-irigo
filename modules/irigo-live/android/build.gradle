@@ -8,6 +8,9 @@ version = '1.0.0'
 
 android {
   namespace 'io.github.corbetq.irigolive'
+  defaultConfig {
+    consumerProguardFiles 'consumer-rules.pro'
+  }
 }
 
 dependencies {
