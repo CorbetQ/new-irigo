@@ -1,0 +1,201 @@
+import type { ReactNode } from 'react';
+import { router } from 'expo-router';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type TextProps } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { ArrowLeft, ChevronRight, CircleAlert, Radio, Star, type LucideIcon } from 'lucide-react-native';
+import { useTransit } from '../data/state';
+import type { Departure, Route } from '../data/network';
+import { clock } from '../data/time';
+import { lineColors, radius, spacing, useColors } from './theme';
+
+type TextKind = 'title' | 'heading' | 'body' | 'small' | 'caption';
+const typography = StyleSheet.create({
+  title: { fontSize: 33, fontWeight: '800', letterSpacing: -1.35 },
+  heading: { fontSize: 21, fontWeight: '800', letterSpacing: -.55 },
+  body: { fontSize: 16, fontWeight: '600' },
+  small: { fontSize: 14, fontWeight: '500' },
+  caption: { fontSize: 12, fontWeight: '700' },
+});
+
+export function Type({ kind = 'body', muted, style, ...props }: TextProps & { kind?: TextKind; muted?: boolean }) {
+  const colors = useColors();
+  return <Text {...props} style={[typography[kind], { color: muted ? colors.muted : colors.ink }, style]} />;
+}
+
+export function Screen({ children, refresh = false, details = false }: { children: ReactNode; refresh?: boolean; details?: boolean }) {
+  const colors = useColors();
+  const state = useTransit();
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={details ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']}>
+      <ScrollView
+        contentContainerStyle={styles.screen}
+        contentInsetAdjustmentBehavior="never"
+        keyboardShouldPersistTaps="handled"
+        refreshControl={refresh ? <RefreshControl refreshing={state.refreshing} onRefresh={state.refresh} tintColor={colors.primary} colors={[colors.primary]} /> : undefined}
+      >
+        {children}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+export function PageTitle({ title, subtitle, back, action }: { title: string; subtitle?: string; back?: boolean; action?: ReactNode }) {
+  return (
+    <View style={styles.pageTitle}>
+      {back ? <IconButton icon={ArrowLeft} title="Revenir" onPress={() => router.canGoBack() ? router.back() : router.replace('/')} /> : null}
+      <View style={styles.grow}>
+        <Type kind="title" accessibilityRole="header">{title}</Type>
+        {subtitle ? <Type kind="small" muted>{subtitle}</Type> : null}
+      </View>
+      {action}
+    </View>
+  );
+}
+
+export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return <View style={styles.section}>
+    <View style={styles.sectionTitle}><Type kind="heading" accessibilityRole="header" style={styles.grow}>{title}</Type>{action}</View>
+    {children}
+  </View>;
+}
+
+export function Card({ children }: { children: ReactNode }) {
+  const colors = useColors();
+  return <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>{children}</View>;
+}
+
+export function IconButton({ icon: Icon, title, onPress, selected = false }: { icon: LucideIcon; title: string; onPress: () => void; selected?: boolean }) {
+  const c = useColors();
+  return <Pressable
+    accessibilityLabel={title} accessibilityRole="button" accessibilityState={selected ? { selected } : undefined}
+    onPress={onPress} style={({ pressed }) => [styles.icon, { backgroundColor: selected ? c.lime : c.sunken, opacity: pressed ? .68 : 1 }]}
+  ><Icon size={20} color={selected ? c.limeInk : c.ink} fill={selected && Icon === Star ? c.limeInk : 'none'} /></Pressable>;
+}
+
+export function Button({ icon: Icon, title, onPress, primary = false, disabled = false, trailing = false }: {
+  icon?: LucideIcon; title: string; onPress: () => void; primary?: boolean; disabled?: boolean; trailing?: boolean;
+}) {
+  const c = useColors();
+  const ink = primary ? c.limeInk : c.ink;
+  return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
+    style={({ pressed }) => [styles.button, { backgroundColor: primary ? c.lime : c.sunken, opacity: disabled ? .5 : pressed ? .72 : 1 }]}>
+    {Icon && !trailing ? <Icon size={19} color={ink} /> : null}
+    <Type style={[styles.grow, { color: ink }]}>{title}</Type>
+    {Icon && trailing ? <Icon size={20} color={ink} /> : null}
+  </Pressable>;
+}
+
+export function Chip({ children, pressed, onPress, tone }: {
+  children: string; pressed?: boolean; onPress?: () => void; tone?: 'live' | 'alert';
+}) {
+  const c = useColors();
+  const color = pressed ? c.limeInk : tone === 'live' ? c.live : tone === 'alert' ? c.alert : c.muted;
+  const backgroundColor = pressed ? c.lime : tone === 'live' ? c.liveBg : tone === 'alert' ? c.alertBg : c.sunken;
+  return onPress
+    ? <Pressable accessibilityRole="button" accessibilityState={{ selected: !!pressed }}
+        onPress={onPress} style={[styles.chip, { backgroundColor, minHeight: 44 }]}>
+        <Type kind="small" style={{ color }}>{children}</Type>
+      </Pressable>
+    : <View style={[styles.chip, { backgroundColor }]}><Type kind="caption" style={{ color }}>{children}</Type></View>;
+}
+
+export function Badge({ line, fallback }: { line?: Route; fallback?: string }) {
+  const c = lineColors(line?.color);
+  return <View style={[styles.badge, { backgroundColor: c.backgroundColor }]}>
+    <Type kind="body" style={{ color: c.color, fontWeight: '800', textAlign: 'center' }}>{line?.name || fallback || '–'}</Type>
+  </View>;
+}
+
+export function Field({ icon: Icon, ...props }: TextInputProps & { icon?: LucideIcon }) {
+  const c = useColors();
+  return <View style={[styles.field, { backgroundColor: c.surface, borderColor: c.border }]}>
+    {Icon ? <Icon color={c.muted} size={19} /> : null}
+    <TextInput autoCorrect={false} returnKeyType="search" placeholderTextColor={c.muted} {...props} style={[styles.input, { color: c.ink }, props.style]} />
+  </View>;
+}
+
+export function Row({ icon: Icon, leading, title, subtitle, trailing, onPress, divider = false }: {
+  icon?: LucideIcon; leading?: ReactNode; title: string; subtitle?: string; trailing?: ReactNode; onPress?: () => void; divider?: boolean;
+}) {
+  const c = useColors();
+  const items = <>
+    {leading || (Icon ? <View style={[styles.rowIcon, { backgroundColor: c.sunken }]}><Icon size={19} color={c.primary} /></View> : null)}
+    <View style={styles.grow}>
+      <Type>{title}</Type>
+      {subtitle ? <Type kind="small" muted>{subtitle}</Type> : null}
+    </View>
+    {trailing || (onPress ? <ChevronRight size={18} color={c.muted} /> : null)}
+  </>;
+  const style = [styles.row, divider && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border }];
+  return onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [...style, { opacity: pressed ? .65 : 1 }]}>{items}</Pressable>
+    : <View style={style}>{items}</View>;
+}
+
+export function Departures({ list, now, routes, onStop, absolute = false }: { list: Departure[]; now: number; routes: Map<string, Route>; onStop?: (id: string) => void; absolute?: boolean }) {
+  const c = useColors();
+  return <Card>{list.map((item, index) => {
+    const minutes = Math.max(0, Math.ceil((item.time - now) / 60));
+    const time = !absolute && minutes < 60 ? minutes === 0 ? 'À quai' : `${minutes} min` : clock(item.time);
+    return <Row key={`${item.trip}/${item.stop}/${item.time}`} divider={index > 0}
+      leading={<Badge line={routes.get(item.route)} fallback={item.route} />}
+      title={item.headsign || routes.get(item.route)?.label || 'Départ'} subtitle={item.stopName}
+      onPress={onStop ? () => onStop(item.stop) : undefined}
+      trailing={<View style={styles.departure}>
+        <Type style={{ fontVariant: ['tabular-nums'] }}>{time}</Type>
+        <View style={styles.inline}>{item.live ? <Radio size={12} color={c.live} /> : null}
+          <Type kind="caption" muted={!item.live} style={item.live ? { color: c.live } : undefined}>{item.live ? 'Temps réel' : 'Théorique'}</Type>
+        </View>
+      </View>}
+    />;
+  })}</Card>;
+}
+
+export function Empty({ title, text, action, onPress }: { title: string; text?: string; action?: string; onPress?: () => void }) {
+  return <Card><View style={styles.empty}>
+    <Type>{title}</Type>
+    {text ? <Type kind="small" muted>{text}</Type> : null}
+    {action && onPress ? <Button title={action} onPress={onPress} /> : null}
+  </View></Card>;
+}
+
+export function Loading({ label = 'Chargement des données' }: { label?: string }) {
+  const c = useColors();
+  return <View accessible accessibilityLabel={label} accessibilityRole="progressbar" style={styles.loading}>
+    <ActivityIndicator color={c.primary} /><Type kind="small" muted>{label}</Type>
+  </View>;
+}
+
+export function NetworkError() {
+  const { retryLoad } = useTransit();
+  return <Empty title="Horaires indisponibles" text="L’ouverture des données enregistrées a échoué." action="Réessayer" onPress={retryLoad} />;
+}
+
+export function Warning({ text }: { text: string }) {
+  const c = useColors();
+  return <View style={[styles.warning, { backgroundColor: c.alertBg }]}>
+    <CircleAlert color={c.alert} size={18} />
+    <Type kind="small" style={[styles.grow, { color: c.alert }]}>{text}</Type>
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  screen: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xl, gap: spacing.lg },
+  grow: { flex: 1, minWidth: 0 },
+  pageTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  section: { gap: spacing.sm },
+  sectionTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  card: { borderWidth: 1, borderRadius: radius.card, overflow: 'hidden' },
+  icon: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  button: { minHeight: 50, borderRadius: radius.field, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 11, gap: 10 },
+  chip: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingVertical: 5, paddingHorizontal: 10, justifyContent: 'center' },
+  badge: { minWidth: 40, minHeight: 38, borderRadius: 12, justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 7 },
+  field: { minHeight: 52, borderWidth: 1, borderRadius: radius.field, flexDirection: 'row', gap: 10, alignItems: 'center', paddingHorizontal: 14 },
+  input: { flex: 1, minHeight: 50, paddingVertical: 8, fontSize: 16 },
+  row: { minHeight: 65, paddingVertical: 11, paddingHorizontal: 13, flexDirection: 'row', gap: 11, alignItems: 'center' },
+  rowIcon: { width: 39, height: 39, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  departure: { alignItems: 'flex-end', maxWidth: '36%' },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' },
+  empty: { gap: spacing.sm, padding: 18 },
+  loading: { gap: 10, flexDirection: 'row', alignItems: 'center', minHeight: 54, paddingHorizontal: 14 },
+  warning: { gap: 10, flexDirection: 'row', alignItems: 'center', padding: 13, borderRadius: 15 },
+});

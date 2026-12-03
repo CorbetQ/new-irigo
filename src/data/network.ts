@@ -1,0 +1,153 @@
+import { normalize, type SqlValue } from './gtfs';
+import { compactDate, parisDate, serviceDays } from './time';
+import { predictions, type Feed } from './realtime';
+
+export type Point = { lat: number; lon: number };
+export type Stop = Point & { id: string; code: string | null; name: string; wheelchair: number };
+export type Route = {
+  id: string; name: string; label: string; mode: number; color: string | null; textColor: string | null; category: string;
+};
+export type Reader = {
+  all<T>(sql: string, values?: SqlValue[]): Promise<T[]>;
+  first<T>(sql: string, values?: SqlValue[]): Promise<T | null>;
+};
+export type Metadata = { start: string; end: string; etag: string; importedAt: string; maxTime: string };
+export const angers: Point = { lat: 47.4717, lon: -0.5516 };
+
+const routeFields = 'id, name, label, mode, color, text_color AS textColor, category';
+const stopFields = 'id, code, name, lat, lon, wheelchair';
+const dayServices = `
+  WITH active AS (
+    SELECT service FROM calendar
+    WHERE start <= ? AND end >= ? AND substr(days, ?, 1) = '1'
+      AND NOT EXISTS (SELECT 1 FROM dates WHERE date = ? AND dates.service = calendar.service AND active = 0)
+    UNION
+    SELECT service FROM dates WHERE date = ? AND active = 1
+  )
+`;
+
+export function meters(a: Point, b: Point) {
+  return Math.hypot((a.lat - b.lat) * 111_195, (a.lon - b.lon) * 111_195 * Math.cos((a.lat + b.lat) * Math.PI / 360));
+}
+
+export async function metadata(db: Reader) {
+  return Object.fromEntries((await db.all<{ key: string; value: string }>('SELECT key, value FROM metadata')).map((row) => [row.key, row.value])) as Metadata;
+}
+
+export const hasDate = (meta: Metadata, date: string) => date >= meta.start && date <= meta.end;
+
+export async function routes(db: Reader) {
+  return (await db.all<Route>(`SELECT ${routeFields} FROM routes`))
+    .sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
+}
+
+export const getStop = (db: Reader, id: string) => db.first<Stop>(`SELECT ${stopFields} FROM stops WHERE id = ?`, [id]);
+
+export function searchStops(db: Reader, query: string, limit = 20) {
+  const match = normalize(query).replace(/[%_\\]/g, '\\$&');
+  if (!match) return Promise.resolve([]);
+  return db.all<Stop>(`
+    SELECT ${stopFields} FROM stops WHERE search LIKE ? ESCAPE '\\'
+    ORDER BY search NOT LIKE ? ESCAPE '\\', name, id LIMIT ?
+  `, [`%${match}%`, `${match}%`, limit]);
+}
+
+export async function around(db: Reader, point: Point, radius = 2400) {
+  const dx = radius / (111_195 * Math.cos(point.lat * Math.PI / 180));
+  const dy = radius / 111_195;
+  const rows = await db.all<Stop>(`SELECT ${stopFields} FROM stops WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?`,
+    [point.lat - dy, point.lat + dy, point.lon - dx, point.lon + dx]);
+  return rows.map((row) => ({ ...row, distance: meters(row, point) })).filter((row) => row.distance <= radius)
+    .sort((a, b) => a.distance - b.distance);
+}
+
+export function groupStops<T extends Stop>(stops: T[], limit = 12) {
+  const seen: T[] = [];
+  for (const stop of stops) {
+    if (!seen.some((prior) => prior.name === stop.name && meters(prior, stop) < 280)) seen.push(stop);
+    if (seen.length === limit) break;
+  }
+  return seen;
+}
+
+export async function platforms(db: Reader, stop: Stop) {
+  return (await around(db, stop, 280)).filter((item) => item.name === stop.name);
+}
+
+export type Departure = {
+  trip: string; route: string; stop: string; stopName: string; headsign: string; scheduled: number; time: number; live: boolean;
+};
+
+export async function departures(db: Reader, meta: Metadata, ids: string[], at: number, live?: Feed, line?: string, hours = 5, max = 18) {
+  if (!ids.length || !hasDate(meta, compactDate(parisDate(at)))) return [];
+  const predict = predictions(live, at);
+  const end = at + hours * 3600;
+  const days = serviceDays(at, end, +meta.maxTime).filter((day) => hasDate(meta, day.date));
+  const records = await Promise.all(days.map(async ({ date, weekday, epoch }) => {
+    const rows = await db.all<{ trip: string; seq: number; stop: string; stopName: string; route: string; headsign: string; departure: number }>(`
+      ${dayServices}
+      SELECT x.trip, x.seq, x.stop, s.name AS stopName, t.route, t.headsign, x.departure
+      FROM times x JOIN trips t ON t.id = x.trip JOIN stops s ON s.id = x.stop JOIN active a ON a.service = t.service
+      WHERE x.stop IN (${ids.map(() => '?').join(',')}) AND x.departure BETWEEN ? AND ?
+        AND x.pickup = 0 AND EXISTS (SELECT 1 FROM times next WHERE next.trip = x.trip AND next.seq > x.seq)
+        AND (? IS NULL OR t.route = ?)
+    `, [date, date, weekday, date, date, ...ids, at - epoch - (live ? 3600 : 0), end - epoch, line ?? null, line ?? null]);
+    return rows.flatMap((row) => {
+      const result = predict(row.trip, date, row.seq, row.stop, epoch + row.departure, 'departure');
+      return !result.skipped && result.time >= at && result.time <= end ? [{ ...row, ...result }] : [];
+    });
+  }));
+  return records.flat().sort((a, b) => a.time - b.time).slice(0, max);
+}
+
+export type Connection = {
+  trip: string; route: string; headsign: string; from: string; to: string; seq: number; arrival: number; departure: number;
+  board: boolean; alight: boolean; live: boolean;
+};
+
+export async function connections(db: Reader, meta: Metadata, at: number, end: number, live: Feed | undefined, now: number) {
+  if (!hasDate(meta, compactDate(parisDate(at)))) return [];
+  const predict = predictions(live, now);
+  const rows = await Promise.all(serviceDays(at, end, +meta.maxTime).filter((day) => hasDate(meta, day.date)).map(async ({ date, weekday, epoch }) => {
+    const rows = await db.all<{
+      trip: string; seq: number; from: string; to: string; nextSeq: number; departure: number; arrival: number;
+      pickup: number; dropoff: number; route: string; headsign: string;
+    }>(`
+      ${dayServices}
+      SELECT x.trip, x.seq, x.stop AS "from", y.stop AS "to", y.seq AS nextSeq, x.departure, y.arrival, x.pickup, y.dropoff, t.route, t.headsign
+      FROM times x JOIN trips t ON t.id = x.trip JOIN active a ON a.service = t.service
+        JOIN times y ON y.trip = x.trip AND y.seq = (SELECT min(n.seq) FROM times n WHERE n.trip = x.trip AND n.seq > x.seq)
+      WHERE x.departure BETWEEN ? AND ?
+    `, [date, date, weekday, date, date, at - epoch - (live ? 3600 : 0), end - epoch]);
+    return rows.flatMap((row) => {
+      const departure = predict(row.trip, date, row.seq, row.from, epoch + row.departure, 'departure');
+      const arrival = predict(row.trip, date, row.nextSeq, row.to, epoch + row.arrival, 'arrival');
+      const arrivalTime = Math.max(departure.time, arrival.live && !arrival.skipped ? arrival.time : arrival.scheduled + departure.time - departure.scheduled);
+      if (departure.time < at || departure.time > end || arrivalTime > end) return [];
+      return [{
+        ...row, trip: `${date}/${row.trip}`, departure: departure.time, arrival: arrivalTime, board: row.pickup === 0 && !departure.skipped,
+        alight: [0, 3].includes(row.dropoff) && !arrival.skipped, live: departure.live || arrival.live,
+      }];
+    });
+  }));
+  return rows.flat().sort((a, b) => a.departure - b.departure || a.seq - b.seq);
+}
+
+export type Variant = { shape: string | null; direction: number | null; headsign: string; trip: string; count: number };
+
+export async function variants(db: Reader, id: string) {
+  return db.all<Variant>(`
+    SELECT shape, direction, headsign, min(id) AS trip, count(*) AS count
+    FROM trips WHERE route = ? GROUP BY direction, shape, headsign ORDER BY direction, count DESC, headsign
+  `, [id]);
+}
+
+export async function variantStops(db: Reader, trip: string) {
+  return db.all<Stop>(`
+    SELECT s.id, s.code, s.name, s.lat, s.lon, s.wheelchair FROM times x JOIN stops s ON s.id = x.stop WHERE x.trip = ? ORDER BY x.seq
+  `, [trip]);
+}
+
+export const shapePoints = (db: Reader, shape: string | null) => shape
+  ? db.all<Point>('SELECT lat, lon FROM shapes WHERE shape = ? ORDER BY seq', [shape])
+  : Promise.resolve([]);

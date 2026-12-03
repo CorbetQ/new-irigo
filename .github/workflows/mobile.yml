@@ -1,0 +1,116 @@
+name: Vérification mobile
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Types et données voyageurs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm run data:prepare
+      - run: npm run typecheck
+      - run: npm test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transit-and-walking
+          path: |
+            assets/transit.db
+            assets/walking.db
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: APK et démarrage Android
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: transit-and-walking
+          path: assets
+      - run: npx expo prebuild --platform android --no-install
+      - name: Construire l’APK de validation
+        working-directory: android
+        run: ./gradlew :app:assembleRelease --no-daemon --max-workers=3
+      - name: Activer KVM pour le simulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Vérifier l’accueil sur un émulateur
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash scripts/smoke-android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-validation
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            build/android-home.png
+          if-no-files-found: error
+          retention-days: 7
+
+  ios:
+    name: App et démarrage simulateur iOS
+    needs: checks
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: transit-and-walking
+          path: assets
+      - run: npx expo prebuild --platform ios --no-install
+      - run: pod install --project-directory=ios
+      - name: Construire l’application et démarrer un simulateur
+        run: bash scripts/build-ios-simulator.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator
+          path: |
+            build/Maine-en-route-v1.0.0-ios-simulator.zip
+            build/ios-home.png
+          if-no-files-found: error
+          retention-days: 7

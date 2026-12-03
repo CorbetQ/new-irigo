@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "Maine en route",
+    "slug": "new-irigo",
+    "version": "1.0.0",
+    "scheme": "maineenroute",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "ios": {
+      "bundleIdentifier": "io.github.corbetq.newirigo",
+      "buildNumber": "1",
+      "supportsTablet": true,
+      "config": { "usesNonExemptEncryption": false }
+    },
+    "android": {
+      "package": "io.github.corbetq.newirigo",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#102D2A"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "@maplibre/maplibre-react-native",
+      ["expo-location", {
+        "locationWhenInUsePermission": "Maine en route utilise votre position pour trouver les arrêts les plus proches et préparer votre trajet."
+      }],
+      ["expo-splash-screen", {
+        "image": "./assets/adaptive-icon.png",
+        "imageWidth": 132,
+        "backgroundColor": "#102D2A"
+      }]
+    ]
+  }
+}

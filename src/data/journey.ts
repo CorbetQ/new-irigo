@@ -1,0 +1,234 @@
+import { around, connections, meters, type Connection, type Metadata, type Point, type Reader } from './network';
+import type { Feed } from './realtime';
+
+export type Place = Point & { name: string; stop?: string };
+export type Walk = { kind: 'walk'; from: string; to: string; meters: number; departure: number; arrival: number; trace?: Point[] };
+export type Ride = {
+  kind: 'ride'; from: string; to: string; route: string; headsign: string; departure: number; arrival: number; live: boolean;
+};
+export type Leg = Walk | Ride;
+export type Journey = { departure: number; arrival: number; legs: Leg[]; boardings: number };
+
+type Link = { id: string; meters: number; trace?: Point[] };
+type Footpath = { src: string; dst: string; meters: number };
+type Node = Point & { id: number };
+type Edge = { src: number; dst: number; meters: number };
+type Label = { time: number; legs: Leg[] };
+
+const reach = 1300;
+const maxBoardings = 3;
+const transferSeconds = 55;
+const walkTime = (length: number) => Math.ceil(length / 1.25);
+
+class MinHeap {
+  private entries: [number, number][] = [];
+  push(entry: [number, number]) {
+    const entries = this.entries;
+    let index = entries.length;
+    entries.push(entry);
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (entries[parent][0] <= entry[0]) break;
+      entries[index] = entries[parent];
+      index = parent;
+    }
+    entries[index] = entry;
+  }
+  pop() {
+    const entries = this.entries;
+    if (!entries.length) return;
+    const first = entries[0];
+    const last = entries.pop()!;
+    if (!entries.length) return first;
+    let index = 0;
+    while (index * 2 + 1 < entries.length) {
+      let child = index * 2 + 1;
+      if (child + 1 < entries.length && entries[child + 1][0] < entries[child][0]) child++;
+      if (entries[child][0] >= last[0]) break;
+      entries[index] = entries[child];
+      index = child;
+    }
+    entries[index] = last;
+    return first;
+  }
+}
+
+async function walkingLinks(graph: Reader, transit: Reader, place: Place, reverse: boolean, peer?: Place) {
+  const limits = [
+    Math.floor((place.lon - .020) * 100), Math.floor((place.lon + .020) * 100),
+    Math.floor((place.lat - .014) * 100), Math.floor((place.lat + .014) * 100),
+  ];
+  const region = 'gx BETWEEN ? AND ? AND gy BETWEEN ? AND ?';
+  const [nodes, edges, stops] = await Promise.all([
+    graph.all<Node>(`SELECT id, lat, lon FROM node WHERE ${region}`, limits),
+    graph.all<Edge>(`SELECT e.src, e.dst, e.meters FROM node n JOIN edge e ON e.src = n.id WHERE ${region}`, limits),
+    around(transit, place, reach),
+  ]);
+  const cells = new Map<number, Node[]>();
+  const grid = (point: Point) => [Math.floor(point.lat * 1200), Math.floor(point.lon * 1200)];
+  const gridKey = (y: number, x: number) => y * 1_000_000 + x;
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  for (const node of nodes) {
+    const [y, x] = grid(node);
+    const key = gridKey(y, x);
+    const cell = cells.get(key) ?? [];
+    cell.push(node);
+    cells.set(key, cell);
+  }
+  function snap(point: Point) {
+    const [y, x] = grid(point);
+    let best: { id: number; meters: number } | undefined;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        for (const node of cells.get(gridKey(y + dy, x + dx)) ?? []) {
+          const length = meters(point, node);
+          if (length <= 110 && (!best || length < best.meters)) best = { id: node.id, meters: length };
+        }
+      }
+    }
+    return best;
+  }
+  const adjacent = new Map<number, { id: number; meters: number }[]>();
+  for (const edge of edges) {
+    if (!byId.has(edge.dst)) continue;
+    const origin = reverse ? edge.dst : edge.src;
+    const destination = reverse ? edge.src : edge.dst;
+    const list = adjacent.get(origin) ?? [];
+    list.push({ id: destination, meters: edge.meters });
+    adjacent.set(origin, list);
+  }
+  const root = snap(place);
+  const links: Link[] = place.stop ? [{ id: place.stop, meters: 0 }] : [];
+  if (!root) return { links, direct: undefined };
+  const costs = new Map<number, number>([[root.id, root.meters]]);
+  const parents = new Map<number, number>();
+  const heap = new MinHeap();
+  heap.push([root.meters, root.id]);
+  let step = heap.pop();
+  while (step) {
+    const [cost, from] = step;
+    if (costs.get(from) === cost) {
+      for (const edge of adjacent.get(from) ?? []) {
+        const next = cost + edge.meters;
+        if (next <= reach && next < (costs.get(edge.id) ?? Infinity)) {
+          costs.set(edge.id, next);
+          parents.set(edge.id, from);
+          heap.push([next, edge.id]);
+        }
+      }
+    }
+    step = heap.pop();
+  }
+  function link(point: Point, id: string): Link | undefined {
+    const anchor = snap(point);
+    if (!anchor) return;
+    const length = (costs.get(anchor.id) ?? Infinity) + anchor.meters;
+    if (length > reach) return;
+    const trace = [point];
+    for (let node: number | undefined = anchor.id; node !== undefined; node = parents.get(node)) trace.push(byId.get(node)!);
+    trace.push(place);
+    if (!reverse) trace.reverse();
+    return { id, meters: Math.round(length), trace };
+  }
+  for (const stop of stops) {
+    if (stop.id === place.stop) continue;
+    const walk = link(stop, stop.id);
+    if (walk) links.push(walk);
+  }
+  return { links, direct: peer ? link(peer, peer.name) : undefined };
+}
+
+export function scan(
+  timetable: Connection[], entrances: Link[], exits: Link[], transfers: Footpath[], from: Place, to: Place,
+  depart: number, labels: Map<string, string>, direct?: Link,
+): Journey[] {
+  const ready: Map<string, Label>[] = Array.from({ length: maxBoardings + 1 }, () => new Map());
+  const riding: Map<string, { before: Leg[]; ride: Ride; alightAt: string }>[] = Array.from({ length: maxBoardings + 1 }, () => new Map());
+  const destinations = new Map(exits.map((exit) => [exit.id, exit]));
+  const footpaths = new Map<string, Footpath[]>();
+  const best = new Map<number, Journey>();
+  const name = (id: string) => labels.get(id) ?? id;
+  for (const path of transfers) {
+    const outgoing = footpaths.get(path.src) ?? [];
+    outgoing.push(path);
+    footpaths.set(path.src, outgoing);
+  }
+  const walk = (origin: string, destination: string, length: number, departure: number, trace?: Point[]): Walk =>
+    ({ kind: 'walk', from: origin, to: destination, meters: length, departure, arrival: departure + walkTime(length), trace });
+  for (const access of entrances) {
+    const leg = walk(from.name, name(access.id), access.meters, depart, access.trace);
+    ready[0].set(access.id, { time: leg.arrival, legs: access.meters > 0 ? [leg] : [] });
+  }
+  if (direct && direct.meters > 0) {
+    const leg = walk(from.name, to.name, direct.meters, depart, direct.trace);
+    best.set(0, { departure: depart, arrival: leg.arrival, legs: [leg], boardings: 0 });
+  }
+  for (const service of timetable) {
+    for (let boardings = 1; boardings <= maxBoardings; boardings++) {
+      let current = riding[boardings].get(service.trip);
+      if (current && (current.alightAt !== service.from || current.ride.arrival > service.departure)) current = undefined;
+      if (!current) {
+        const before = ready[boardings - 1].get(service.from);
+        const change = boardings === 1 ? 0 : transferSeconds;
+        if (!service.board || !before || before.time + change > service.departure) continue;
+        current = {
+          before: before.legs, alightAt: service.from,
+          ride: {
+            kind: 'ride', from: name(service.from), to: name(service.from), route: service.route, headsign: service.headsign,
+            departure: service.departure, arrival: service.departure, live: false,
+          },
+        };
+      }
+      const ride = { ...current.ride, to: name(service.to), arrival: service.arrival, live: service.live || current.ride.live };
+      riding[boardings].set(service.trip, { before: current.before, ride, alightAt: service.to });
+      if (!service.alight) continue;
+      const legs = [...current.before, ride];
+      const exit = destinations.get(service.to);
+      if (exit) {
+        const last = walk(name(service.to), to.name, exit.meters, service.arrival, exit.trace);
+        if (last.arrival < (best.get(boardings)?.arrival ?? Infinity)) {
+          best.set(boardings, {
+            departure: legs[0].departure, arrival: last.arrival, legs: exit.meters ? [...legs, last] : legs, boardings,
+          });
+        }
+      }
+      const stored = ready[boardings];
+      if (service.arrival >= (stored.get(service.to)?.time ?? Infinity)) continue;
+      stored.set(service.to, { time: service.arrival, legs });
+      for (const path of footpaths.get(service.to) ?? []) {
+        const transfer = walk(name(path.src), name(path.dst), path.meters, service.arrival);
+        if (transfer.arrival < (stored.get(path.dst)?.time ?? Infinity)) {
+          stored.set(path.dst, { time: transfer.arrival, legs: [...legs, transfer] });
+        }
+      }
+    }
+  }
+  // An extra boarding must earn its place by arriving earlier.
+  const options = [...best.values()].sort((a, b) => a.arrival - b.arrival || a.boardings - b.boardings);
+  return options.filter((option, index) => !options.slice(0, index).some((other) =>
+    other.boardings === option.boardings || (other.boardings < option.boardings && other.arrival === option.arrival))).slice(0, 3);
+}
+
+export async function planJourney(
+  db: Reader, graph: Reader, meta: Metadata, from: Place, to: Place, departure: number, now: number, live?: Feed,
+) {
+  const [access, exit, paths, timetable, stops] = await Promise.all([
+    walkingLinks(graph, db, from, false, to),
+    walkingLinks(graph, db, to, true),
+    graph.all<Footpath>('SELECT src, dst, meters FROM footpath'),
+    connections(db, meta, departure, departure + 5 * 3600, live, now),
+    db.all<{ id: string; name: string }>('SELECT id, name FROM stops'),
+  ]);
+  return scan(timetable, access.links, exit.links, paths, from, to, departure, new Map(stops.map(({ id, name }) => [id, name])), access.direct);
+}
+
+export async function searchAddresses(query: string, signal: AbortSignal): Promise<Place[]> {
+  const response = await fetch(`https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(query)}&limit=5&lat=47.4717&lon=-0.5516`, { signal });
+  if (!response.ok) throw new Error('Recherche d’adresses indisponible');
+  const data = await response.json() as { features?: { geometry?: { coordinates?: number[] }; properties?: { label?: string } }[] };
+  return (data.features ?? []).flatMap(({ geometry, properties }) => {
+    const [lon, lat] = geometry?.coordinates ?? [];
+    const name = properties?.label;
+    return name && lat > 47.29 && lat < 47.67 && lon > -.83 && lon < -.22 ? [{ name, lat, lon }] : [];
+  });
+}

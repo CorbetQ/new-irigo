@@ -1,0 +1,138 @@
+import { strict as assert } from 'node:assert';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { Root } from 'protobufjs/light';
+import { category, records, seconds, type SqlValue } from '../src/data/gtfs';
+import { planJourney, scan, type Place } from '../src/data/journey';
+import { departures, metadata, routes, searchStops, type Connection, type Reader } from '../src/data/network';
+import { decodeFeed, getNotices, isFresh, noticeState, predictions } from '../src/data/realtime';
+import descriptor from '../src/data/gtfs-realtime-schema.json';
+import { clock, localDeparture, serviceDays } from '../src/data/time';
+
+const feedType = Root.fromJSON(descriptor).lookupType('transit_realtime.FeedMessage');
+
+function reader(db: DatabaseSync): Reader {
+  return {
+    all: async (sql: string, values: SqlValue[] = []) => db.prepare(sql).all(...values) as never[],
+    first: async (sql: string, values: SqlValue[] = []) => (db.prepare(sql).get(...values) ?? null) as never,
+  };
+}
+
+test('CSV GTFS, horaires étendus et classement officiel', () => {
+  assert.deepEqual([...records('\uFEFFid,name\r\nA,"Un ""nom"", avec\n retour"\r\n')], [{ id: 'A', name: 'Un "nom", avec\n retour' }]);
+  assert.equal(seconds('24:37:30'), 88650);
+  assert.throws(() => seconds('24:67:30'));
+  assert.equal(category('A', 0), 'Tramway');
+  assert.equal(category('4', 3), 'Lignes majeures');
+  assert.equal(category('12', 3), 'Lignes de proximité');
+  assert.equal(category('E25', 3), 'Lignes express');
+  assert.equal(category('42', 3), 'Lignes suburbaines');
+  assert.equal(category('N2', 3), 'Lignes de nuit');
+  assert.equal(category('301', 3), 'Lignes spéciales');
+});
+
+test('la date de service reste celle de la veille après minuit et respecte le changement d’heure', () => {
+  const request = localDeparture('2026-12-04', '00:20');
+  const days = serviceDays(request, request + 3600, seconds('24:37:30'));
+  assert.equal(days[0].date, '20261203');
+  assert.equal(clock(days[0].epoch + seconds('24:37:30')), '00:37');
+  const winter = localDeparture('2026-10-25', '12:00');
+  const [day] = serviceDays(winter, winter, 86_399);
+  assert.equal(day.epoch + 43_200, winter);
+  assert.throws(() => localDeparture('2026-10-25', '02:30'));
+});
+
+test('décode protobuf, ignore un flux ancien et distingue retards, arrêts sautés et annulations', () => {
+  const now = 1796300000;
+  const bytes = feedType.encode(feedType.fromObject({
+    header: { gtfsRealtimeVersion: '2.0', timestamp: now },
+    entity: [
+      { id: 'live', tripUpdate: { trip: { tripId: 'trip', startDate: '20261203' }, stopTimeUpdate: [
+        { stopSequence: 4, stopId: 'A', departure: { delay: 120 } },
+        { stopSequence: 5, stopId: 'B', scheduleRelationship: 1 },
+      ] } },
+      { id: 'cancel', tripUpdate: { trip: { tripId: 'cancelled', startDate: '20261203', scheduleRelationship: 3 } } },
+      { id: 'work', alert: { cause: 10, activePeriod: [{ start: now + 30, end: now + 100 }],
+        informedEntity: [{ routeId: '01', stopId: 'A' }], headerText: { translation: [{ text: 'Travaux', language: 'fr' }] } } },
+    ],
+  })).finish();
+  const data = decodeFeed(bytes, now);
+  const predict = predictions(data, now + 10);
+  assert.equal(predict('trip', '20261203', 4, 'A', now + 50, 'departure').time, now + 170);
+  assert.equal(predict('trip', '20261203', 5, 'B', now + 100, 'departure').skipped, true);
+  assert.equal(predict('cancelled', '20261203', 2, 'C', now + 100, 'departure').skipped, true);
+  assert.equal(predict('trip', '20261204', 4, 'A', now + 50, 'departure').live, false);
+  assert.equal(isFresh(data, 'trip', now + 91), false);
+  const [notice] = getNotices(data);
+  assert.equal(notice.category, 'Travaux');
+  assert.deepEqual(notice.routes, ['01']);
+  assert.deepEqual(notice.stops, ['A']);
+  assert.equal(noticeState(notice, now), 'upcoming');
+  assert.equal(noticeState(notice, now + 50), 'active');
+  assert.equal(noticeState(notice, now + 101), 'ended');
+});
+
+test('le calcul garde un trajet dans le même véhicule et propose un changement plus rapide', () => {
+  const from: Place = { stop: 'A', name: 'A', lat: 47.47, lon: -.55 };
+  const to: Place = { stop: 'E', name: 'E', lat: 47.48, lon: -.54 };
+  const row = (trip: string, seq: number, a: string, b: string, d: number, t: number, board = true): Connection =>
+    ({ trip, route: trip, headsign: 'E', from: a, to: b, seq, departure: d, arrival: t, board, alight: true, live: false });
+  const result = scan(
+    [row('direct', 1, 'A', 'B', 100, 160), row('direct', 2, 'B', 'E', 170, 490, false), row('rapide', 1, 'C', 'E', 270, 350)],
+    [{ id: 'A', meters: 0 }], [{ id: 'E', meters: 0 }], [{ src: 'B', dst: 'C', meters: 30 }],
+    from, to, 80, new Map(['A', 'B', 'C', 'E'].map((id) => [id, id])),
+  );
+  assert.equal(result.length, 2);
+  assert.deepEqual(result.map((option) => [option.arrival, option.boardings]), [[350, 2], [490, 1]]);
+  assert.deepEqual(result[0].legs.map((leg) => leg.kind), ['ride', 'walk', 'ride']);
+  assert.equal(result[1].legs.length, 1);
+});
+
+test('les calendriers appliquent les exceptions et le quai réapparaît le jour civil suivant', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE stops(id, name);
+    CREATE TABLE trips(id, route, headsign, service);
+    CREATE TABLE times(trip, seq, stop, departure, pickup);
+    CREATE TABLE dates(date, service, active);
+    CREATE TABLE calendar(service, start, end, days);
+    INSERT INTO stops VALUES ('A','Départ'),('B','Terminus');
+    INSERT INTO trips VALUES ('night','N1','Terminus','added'),('regular','N1','Terminus','cancelled');
+    INSERT INTO dates VALUES ('20261203','added',1),('20261203','cancelled',0);
+    INSERT INTO calendar VALUES ('cancelled','20261203','20261208','1111111');
+    INSERT INTO times VALUES ('night',1,'A',87750,0),('night',2,'B',88000,0),
+      ('regular',1,'A',87750,0),('regular',2,'B',88000,0);
+  `);
+  try {
+    const data = { start: '20261203', end: '20261208', importedAt: '', etag: '', maxTime: '88000' };
+    const next = await departures(reader(db), data, ['A'], localDeparture('2026-12-04','00:15'));
+    assert.equal(next.length, 1);
+    assert.equal(next[0].trip, 'night');
+    assert.equal(clock(next[0].time), '00:22');
+  } finally { db.close(); }
+});
+
+test('les bases embarquées donnent des départs et un itinéraire sur le réseau réel', async () => {
+  const transit = new DatabaseSync('assets/transit.db', { readOnly: true });
+  const graph = new DatabaseSync('assets/walking.db', { readOnly: true });
+  try {
+    const db = reader(transit);
+    const info = await metadata(db);
+    const date = `${info.start.slice(0, 4)}-${info.start.slice(4, 6)}-${info.start.slice(6, 8)}`;
+    const time = localDeparture(date, '12:15');
+    const allRoutes = await routes(db);
+    assert.deepEqual(allRoutes.filter((r) => r.mode === 0).map((r) => r.name), ['A', 'B', 'C']);
+    const start = (await searchStops(db, 'Ralliement')).find((stop) => stop.id === '1RALL')!;
+    const end = (await searchStops(db, 'Belle-Beille Campus')).find((stop) => stop.id === '1BBCA')!;
+    assert.ok(start && end);
+    const next = await departures(db, info, [start.id, '2RALL'], time, undefined, 'C');
+    assert.ok(next.length > 0);
+    const result = await planJourney(db, reader(graph), info, { ...start, stop: start.id }, { ...end, stop: end.id }, time, time);
+    assert.ok(result[0]?.arrival > time);
+    assert.ok(result.some((option) => option.legs.some((leg) => leg.kind === 'ride')));
+    const offline = await planJourney(db, reader(graph), info,
+      { name: 'Quai de la Savatte', lat: 47.47267, lon: -.55801 },
+      { name: 'Quai Ligny', lat: 47.47069, lon: -.55683 }, time, time);
+    assert.ok(offline.some((option) => option.legs.some((leg) => leg.kind === 'walk' && (leg.trace?.length ?? 0) > 5)));
+  } finally { transit.close(); graph.close(); }
+});

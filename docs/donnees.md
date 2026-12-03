@@ -1,0 +1,35 @@
+# Provenance et génération des données
+
+## Réseau et horaires
+
+Le [jeu de données Irigo](https://transport.data.gouv.fr/datasets/angers-loire-metropole-reseau-irigo-gtfs-gtfs-rt-siri) est publié par Angers Loire Métropole avec le concours de RD Angers sous licence [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Le [catalogue](https://data.angers.fr/explore/dataset/angers-loire-metropole-horaires-reseau-irigo-gtfs-rt/api/) fournit les URL GTFS, passages prévus en temps réel, alertes et positions. Les couleurs et noms de ligne proviennent du GTFS. Le classement s’appuie sur les [fiches horaires du réseau](https://www.irigo.fr/services/actualites/le-reseau/rentree-2026-telechargez-vos-fiches-horaires).
+
+L’instantané utilisé pour valider la 1.0 couvre du 3 décembre 2026 au 3 mars 2027. La commande `npm run data:prepare` génère les bases embarquées à partir des sources en vigueur lors du build. À l’ouverture en ligne, une vérification conditionnelle avec l’ETag mène à un import dans un fichier indépendant. La base active change uniquement après validation. Les données temporelles utilisent le fuseau Europe/Paris et les dates de service GTFS.
+
+```sh
+NODE_USE_ENV_PROXY=1 npm run data:transit
+```
+
+Pour utiliser une archive déjà téléchargée, exécuter `npm run data:transit -- assets/transit.db /chemin/irigo.zip`. Les bases dérivées sont redistribuées sous ODbL 1.0 avec leurs attributions et leurs scripts de génération.
+
+## Graphe piéton et carte
+
+Copyright [© les contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright), licence ODbL 1.0. Le graphe piéton est une base séparée issue de l’[extrait Géofabrik des Pays de la Loire](https://download.geofabrik.de/europe/france/pays-de-la-loire.html). Le fond de carte interactif est fourni par [OpenFreeMap](https://openfreemap.org/). Les adresses proviennent du [service de géocodage de la Géoplateforme IGN](https://adresse-site-refonte.mut-dev.ign.fr/outils/api-doc/adresse).
+
+```sh
+python -m venv .venv
+. .venv/bin/activate
+pip install osmium==4.3.2
+curl -fL https://download.geofabrik.de/europe/france/pays-de-la-loire-latest.osm.pbf -o /tmp/pays-de-la-loire.osm.pbf
+npm run data:walking -- /tmp/pays-de-la-loire.osm.pbf
+```
+
+Le graphe conserve les chemins ouverts aux piétons et l’orientation explicite à pied. Il est reconstruit avec les bases de chaque release. Le client relie les points de départ, d’arrivée et les nouveaux arrêts proches au graphe existant. Les correspondances précalculées couvrent les quais de l’instantané embarqué.
+
+## Temps réel
+
+Le descripteur protobuf JSON est dérivé de la [spécification officielle GTFS Realtime](https://github.com/google/transit/blob/master/gtfs-realtime/proto/gtfs-realtime.proto), copyright 2015 The GTFS Specifications Authors, distribuée sous [Apache 2.0](../licenses/Apache-2.0.txt). Les alertes Irigo sont lues en protobuf malgré leur en-tête HTTP JSON. Chaque flux est renouvelé indépendamment lorsque l’application est active. Les seuils de fraîcheur sont de 90 secondes pour les passages et positions, et 10 minutes pour les alertes.
+
+## Calcul d’itinéraire
+
+Le [Connection Scan Algorithm](https://arxiv.org/abs/1703.05997) parcourt les connexions triées par heure de départ, avec une meilleure arrivée par arrêt et nombre d’embarquements. La recherche couvre les cinq prochaines heures autour du départ choisi et jusqu’à trois embarquements. L’accès à pied et la sortie sont limités à environ 1,3 km chacun. Les correspondances utilisent les chemins piétons et un temps de changement minimal de 55 secondes. Les informations d’accessibilité des quais correspondent aux données officielles, certaines restant inconnues.
