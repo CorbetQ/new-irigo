@@ -127,6 +127,8 @@ test('les bases embarquées donnent des départs et un itinéraire sur le résea
     const foch = await platformServices(db, ['1FMBL', '2FMBL']);
     assert.ok(foch.some((service) => service.stop === '1FMBL' && service.route === 'C' && service.terminus === 'Roseraie'));
     assert.ok(foch.some((service) => service.stop === '2FMBL' && service.route === 'C' && service.terminus === 'Belle-Beille Campus'));
+    const filtered = await departures(db, info, ['1FMBL', '2FMBL'], time, undefined, undefined, 5, 24, time, 'Roseraie');
+    assert.ok(filtered.length && filtered.every((item) => item.headsign === 'Roseraie' && item.stop === '1FMBL'));
     const start = (await searchStops(db, 'Ralliement')).find((stop) => stop.id === '1RALL')!;
     const end = (await searchStops(db, 'Belle-Beille Campus')).find((stop) => stop.id === '1BBCA')!;
     assert.ok(start && end);

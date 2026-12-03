@@ -16,6 +16,10 @@ export const angers: Point = { lat: 47.4717, lon: -0.5516 };
 
 const routeFields = 'id, name, label, mode, color, text_color AS textColor, category';
 const stopFields = 'id, code, name, lat, lon, wheelchair';
+const terminalName = `coalesce(nullif(trim(t.headsign), ''), (
+  SELECT s.name FROM times last JOIN stops s ON s.id = last.stop
+  WHERE last.trip = t.id ORDER BY last.seq DESC LIMIT 1
+))`;
 const dayServices = `
   WITH active AS (
     SELECT service FROM calendar
@@ -77,10 +81,7 @@ export async function platforms(db: Reader, stop: Stop) {
 export async function platformServices(db: Reader, ids: string[]) {
   if (!ids.length) return [];
   return db.all<{ stop: string; route: string; terminus: string | null }>(`
-    SELECT x.stop, t.route, coalesce(nullif(trim(t.headsign), ''), (
-      SELECT s.name FROM times last JOIN stops s ON s.id = last.stop
-      WHERE last.trip = t.id ORDER BY last.seq DESC LIMIT 1
-    )) AS terminus FROM times x JOIN trips t ON t.id = x.trip
+    SELECT x.stop, t.route, ${terminalName} AS terminus FROM times x JOIN trips t ON t.id = x.trip
     WHERE x.stop IN (${ids.map(() => '?').join(',')}) AND x.pickup = 0
       AND EXISTS (SELECT 1 FROM times next WHERE next.trip = x.trip AND next.seq > x.seq)
     GROUP BY x.stop, t.route, terminus
@@ -97,7 +98,7 @@ export type Departure = {
   trip: string; route: string; stop: string; stopName: string; headsign: string; scheduled: number; time: number; live: boolean;
 };
 
-export async function departures(db: Reader, meta: Metadata, ids: string[], at: number, live?: Feed, line?: string, hours = 5, max = 18, referenceNow = at) {
+export async function departures(db: Reader, meta: Metadata, ids: string[], at: number, live?: Feed, line?: string, hours = 5, max = 18, referenceNow = at, direction?: string) {
   if (!ids.length || !hasDate(meta, compactDate(parisDate(at)))) return [];
   const predict = predictions(live, referenceNow);
   const end = at + hours * 3600;
@@ -105,12 +106,13 @@ export async function departures(db: Reader, meta: Metadata, ids: string[], at: 
   const records = await Promise.all(days.map(async ({ date, weekday, epoch }) => {
     const rows = await db.all<{ trip: string; seq: number; stop: string; stopName: string; route: string; headsign: string; departure: number }>(`
       ${dayServices}
-      SELECT x.trip, x.seq, x.stop, s.name AS stopName, t.route, t.headsign, x.departure
+      SELECT x.trip, x.seq, x.stop, s.name AS stopName, t.route, ${terminalName} AS headsign, x.departure
       FROM times x JOIN trips t ON t.id = x.trip JOIN stops s ON s.id = x.stop JOIN active a ON a.service = t.service
       WHERE x.stop IN (${ids.map(() => '?').join(',')}) AND x.departure BETWEEN ? AND ?
         AND x.pickup = 0 AND EXISTS (SELECT 1 FROM times next WHERE next.trip = x.trip AND next.seq > x.seq)
-        AND (? IS NULL OR t.route = ?)
-    `, [date, date, weekday, date, date, ...ids, at - epoch - (live ? 3600 : 0), end - epoch, line ?? null, line ?? null]);
+        AND (? IS NULL OR t.route = ?) AND (? IS NULL OR ${terminalName} = ?)
+    `, [date, date, weekday, date, date, ...ids, at - epoch - (live ? 3600 : 0), end - epoch,
+      line ?? null, line ?? null, direction ?? null, direction ?? null]);
     return rows.flatMap((row) => {
       const result = predict(row.trip, date, row.seq, row.stop, epoch + row.departure, 'departure');
       return !result.skipped && result.time >= at && result.time <= end ? [{ ...row, ...result }] : [];

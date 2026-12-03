@@ -2,7 +2,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Accessibility, CalendarDays, MapPin, Route as RouteIcon, Star } from 'lucide-react-native';
-import { angers, departures, getStop, hasDate, platforms, shapePoints, variants, variantStops } from '../data/network';
+import { angers, departures, getStop, hasDate, platforms, platformServices, shapePoints, variants, variantStops } from '../data/network';
 import { liveVehicles, noticeState } from '../data/realtime';
 import { useTransit } from '../data/state';
 import { compactDate, parisDate } from '../data/time';
@@ -72,36 +72,46 @@ export function StopDetails() {
   const { value: stop } = useQuery(() => d.network && getStop(d.network.reader, id), [d.network, id]);
   const { value: nearby } = useQuery(() => d.network && stop ? platforms(d.network.reader, stop) : undefined, [d.network, stop]);
   const places = nearby ?? (stop ? [stop] : []);
-  const focused = places.find((platform) => platform.id === selected);
-  const ids = focused ? [focused.id] : places.map((platform) => platform.id);
-  const { value: next } = useQuery(() => d.network && ids.length ? departures(d.network.reader, d.network.info, ids, d.now, d.live.trip, undefined, 12, 24) : undefined,
-    [d.network, ids.join(' '), d.now, d.live.trip]);
+  const placeIds = places.map((platform) => platform.id);
+  const { value: services } = useQuery(() => d.network && placeIds.length ? platformServices(d.network.reader, placeIds) : undefined,
+    [d.network, placeIds.join(' ')]);
+  const directions = [...new Set(services?.flatMap((service) => service.terminus ? [service.terminus] : []) ?? [])];
+  const direction = selected && directions.includes(selected) ? selected : undefined;
+  const ids = direction ? [...new Set(services?.filter((service) => service.terminus === direction).map((service) => service.stop))] : placeIds;
+  const shown = direction ? places.filter((platform) => ids.includes(platform.id)) : places;
+  const stopKey = ids.join(' ');
+  const { value: result } = useQuery(() => d.network && ids.length
+    ? departures(d.network.reader, d.network.info, ids, d.now, d.live.trip, undefined, 12, 24, d.now, direction)
+      .then((list) => ({ direction, stopKey, list })) : undefined,
+    [d.network, stopKey, d.now, d.live.trip, direction]);
+  const next = result && result.direction === direction && result.stopKey === stopKey ? result.list : undefined;
   const lineIds = [...new Set(next?.map((row) => row.route) ?? [])];
   const notices = d.notices.filter((item) => noticeState(item, d.now) !== 'ended' &&
     (item.general || ids.some((key) => item.stops.includes(key)) || lineIds.some((key) => item.routes.includes(key))));
   const starred = d.prefs.stops.includes(id);
   const valid = d.network && hasDate(d.network.info, compactDate(parisDate(d.now)));
   return <Screen details refresh>
-    <PageTitle title={stop?.name || 'Arrêt'} subtitle={stop?.code ? `Quai ${stop.code}` : undefined} back action={stop &&
+    <PageTitle title={stop?.name || 'Arrêt'} back action={stop &&
       <IconButton title={starred ? 'Retirer l’arrêt des favoris' : 'Ajouter l’arrêt aux favoris'} icon={Star} selected={starred} onPress={() => d.toggle('stops', id)} />} />
     {d.loadError ? <NetworkError /> : stop === null ? <Empty title="Cet arrêt est indisponible" /> : !stop ? <Loading /> : <>
       <Button icon={RouteIcon} title="Préparer un trajet depuis cet arrêt" onPress={() => router.push({ pathname: '/journey', params: { stop: id } })} />
-      {places.length > 1 ? <View style={styles.wrap}>
-        <Chip pressed={!focused} onPress={() => setSelected(undefined)}>Tous les quais</Chip>
-        {places.map((platform, i) => <Chip key={platform.id} pressed={focused?.id === platform.id}
-          onPress={() => setSelected(platform.id)}>{`Quai ${platform.code || i + 1}`}</Chip>)}
-      </View> : null}
+      {directions.length > 1 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        <Chip pressed={!direction} onPress={() => setSelected(undefined)}>Toutes les directions</Chip>
+        {directions.map((terminus) => <Chip key={terminus} pressed={direction === terminus}
+          onPress={() => setSelected(terminus)}>{terminus}</Chip>)}
+      </ScrollView> : null}
       <Section title="Prochains départs">
         {!valid ? <Warning text="Les horaires enregistrés sont arrivés à expiration." /> : next?.length
           ? <Departures list={next} routes={d.lineById} now={d.now} />
           : next ? <Empty title="Aucun départ dans les douze prochaines heures" /> : <Loading />}
       </Section>
-      <Button title="Voir la fiche horaire" icon={CalendarDays} onPress={() => router.push({ pathname: '/timetable', params: { stop: focused?.id ?? id, all: focused ? '0' : '1' } })} />
+      <Button title="Voir la fiche horaire" icon={CalendarDays} onPress={() => router.push({ pathname: '/timetable', params: { stop: id, all: '1', direction } })} />
       <Card><Row icon={Accessibility}
-        title={focused?.wheelchair === 1 || (places.length === 1 && stop.wheelchair === 1) ? 'Quai accessible' : 'Accessibilité des quais'}
-        subtitle={focused ? focused.wheelchair === 1 ? 'Quai signalé accessible par Irigo' : focused.wheelchair === 2 ? 'Quai signalé inaccessible par Irigo' : 'Information non renseignée'
-          : `${places.filter((place) => place.wheelchair === 1).length} quai(s) signalé(s) accessible(s) par Irigo`} /></Card>
-      <TransitMap center={focused ?? stop} zoom={16} height={228} stops={places} onStop={stopPage} />
+        title={shown.length === 1 && shown[0].wheelchair === 1 ? 'Quai accessible' : 'Accessibilité des quais'}
+        subtitle={shown.length === 1 ? shown[0].wheelchair === 1 ? 'Quai signalé accessible par Irigo'
+          : shown[0].wheelchair === 2 ? 'Quai signalé inaccessible par Irigo' : 'Information non renseignée'
+          : `${shown.filter((place) => place.wheelchair === 1).length} quai(s) signalé(s) accessible(s) par Irigo`} /></Card>
+      <TransitMap center={shown[0] ?? stop} zoom={16} height={228} stops={shown} onStop={stopPage} />
       {lineIds.length ? <Section title="Lignes avec un prochain départ"><Card>{lineIds.map((route, i) => <Row key={route} divider={i > 0}
         leading={<Badge line={d.lineById.get(route)} fallback={route} />} title={d.lineById.get(route)?.label || `Ligne ${route}`} onPress={() => linePage(route)} />
       )}</Card></Section> : null}
@@ -112,5 +122,4 @@ export function StopDetails() {
 
 const styles = StyleSheet.create({
   chips: { gap: 8, paddingRight: 4 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

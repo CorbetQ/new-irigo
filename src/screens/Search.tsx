@@ -17,7 +17,7 @@ export function Search() {
     <Field icon={SearchIcon} value={query} onChangeText={setQuery} placeholder="Nom d’arrêt ou numéro de ligne" accessibilityLabel="Nom d’arrêt ou numéro de ligne" autoFocus />
     {!match ? <Empty title="Trouvez vos arrêts et lignes" text="Par exemple Ralliement, Belle-Beille ou tram A." /> : null}
     {match && stops?.length ? <Section title="Arrêts"><Card>{groupStops(stops, 10).map((stop, i) => <Row
-      key={stop.id} divider={i > 0} icon={MapPin} title={stop.name} subtitle={stop.code ? `Quai ${stop.code}` : undefined} onPress={() => stopPage(stop.id)} />)}</Card></Section> : null}
+      key={stop.id} divider={i > 0} icon={MapPin} title={stop.name} onPress={() => stopPage(stop.id)} />)}</Card></Section> : null}
     {results.length ? <Section title="Lignes"><Card>{results.map((line, i) => <Row key={line.id} divider={i > 0}
       leading={<Badge line={line} />} title={line.label} subtitle={line.category} onPress={() => linePage(line.id)} />)}</Card></Section> : null}
     {match && stops && !stops.length && !results.length ? <Empty title="Aucun résultat" text="Vérifiez l’orthographe ou essayez un autre nom." /> : null}

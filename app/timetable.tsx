@@ -9,7 +9,7 @@ import { Button, Departures, Empty, IconButton, Loading, NetworkError, PageTitle
 import { useQuery } from '../src/screens/shared';
 
 export default function Timetable() {
-  const { stop: id, route, all } = useLocalSearchParams<{ stop: string; route?: string; all?: string }>();
+  const { stop: id, route, all, direction } = useLocalSearchParams<{ stop: string; route?: string; all?: string; direction?: string }>();
   const d = useTransit();
   const [offset, setOffset] = useState(0);
   const [visible, setVisible] = useState(35);
@@ -22,10 +22,10 @@ export default function Timetable() {
     if (!db || !stop) return;
     return (async () => {
       const stops = all === '1' ? await platforms(db.reader, stop) : [stop];
-      const list = await departures(db.reader, db.info, stops.map((item) => item.id), start, undefined, route, (end - start) / 3600, 10_000);
+      const list = await departures(db.reader, db.info, stops.map((item) => item.id), start, undefined, route, (end - start) / 3600, 10_000, start, direction);
       return { start, list };
     })();
-  }, [d.network, stop, all, route, start, end]);
+  }, [d.network, stop, all, route, start, end, direction]);
 
   function change(delta: number) {
     setVisible(35);
@@ -34,7 +34,7 @@ export default function Timetable() {
   const valid = d.network && hasDate(d.network.info, compactDate(day));
   const next = result?.start === start ? result.list : undefined;
   return <Screen details>
-    <PageTitle title="Fiche horaire" subtitle={stop?.name} back />
+    <PageTitle title="Fiche horaire" subtitle={[stop?.name, direction].filter(Boolean).join(' · ') || undefined} back />
     <View style={styles.day}>
       <IconButton title="Jour précédent" icon={ArrowLeft} onPress={() => change(-1)} />
       <Type style={styles.date} accessibilityRole="header">{displayDate(start)}</Type>
