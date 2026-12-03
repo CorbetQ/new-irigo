@@ -273,7 +273,8 @@ function TransportMode({ ride, wheelchair }: { ride: Ride; wheelchair: boolean }
           const exit = visit.seq === ride.alightSeq;
           return <View key={visit.seq} style={[styles.visit, exit && { backgroundColor: c.lime }]}>
             <View style={styles.rail}>
-              {offset < shown.length - 1 ? <View style={[styles.railLine, { backgroundColor: lineColor.backgroundColor }]} /> : null}
+              {offset > 0 ? <View style={[styles.railLine, styles.railAbove, { backgroundColor: lineColor.backgroundColor }]} /> : null}
+              {offset < shown.length - 1 ? <View style={[styles.railLine, styles.railBelow, { backgroundColor: lineColor.backgroundColor }]} /> : null}
               {offset === 0 && progress.live && manual === undefined ? <LiveDot color={lineColor.backgroundColor} />
                 : <View style={[styles.railDot, { borderColor: lineColor.backgroundColor, backgroundColor: exit ? c.popInk : offset === 0 ? lineColor.backgroundColor : c.surface }]} />}
             </View>
@@ -347,7 +348,9 @@ const styles = StyleSheet.create({
   heroIcon: { width: 53, height: 53, borderRadius: 18, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '9deg' }] },
   ring: { position: 'absolute', width: 240, height: 240, borderRadius: 120, borderWidth: 18, right: -112, bottom: -132, opacity: .09 },
   rail: { width: 22, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
-  railLine: { position: 'absolute', top: '50%', bottom: -13, width: 3, borderRadius: 2 },
+  railLine: { position: 'absolute', width: 3 },
+  railAbove: { top: -8, bottom: '50%' },
+  railBelow: { top: '50%', bottom: -8 },
   railDot: { width: 13, height: 13, borderRadius: 7, borderWidth: 3 },
   dotShell: { width: 22, height: 22, justifyContent: 'center', alignItems: 'center' },
   dotWave: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
