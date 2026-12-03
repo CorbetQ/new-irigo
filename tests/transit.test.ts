@@ -8,6 +8,7 @@ import { departures, metadata, routes, searchStops, type Connection, type Reader
 import { decodeFeed, getNotices, isFresh, noticeState, predictions } from '../src/data/realtime';
 import descriptor from '../src/data/gtfs-realtime-schema.json';
 import { clock, localDeparture, serviceDays } from '../src/data/time';
+import { stationFeatures, stationFrame } from '../src/data/station-plan';
 
 const feedType = Root.fromJSON(descriptor).lookupType('transit_realtime.FeedMessage');
 
@@ -126,6 +127,13 @@ test('les bases embarquées donnent des départs et un itinéraire sur le résea
     const start = (await searchStops(db, 'Ralliement')).find((stop) => stop.id === '1RALL')!;
     const end = (await searchStops(db, 'Belle-Beille Campus')).find((stop) => stop.id === '1BBCA')!;
     assert.ok(start && end);
+    const ralliement = await stationFeatures(reader(graph), stationFrame(start));
+    assert.ok(ralliement.some((feature) => feature.kind === 'building' && feature.area && feature.points.length > 3));
+    assert.ok(ralliement.some((feature) => feature.kind === 'rail' && feature.points.length > 1));
+    assert.ok(ralliement.some((feature) => feature.kind === 'crossing'));
+    assert.ok(ralliement.find((feature) => feature.kind === 'crossing')?.points.every(
+      (point) => Math.abs(point.lat - start.lat) < .003 && Math.abs(point.lon - start.lon) < .003,
+    ));
     const next = await departures(db, info, [start.id, '2RALL'], time, undefined, 'C');
     assert.ok(next.length > 0);
     const result = await planJourney(db, reader(graph), info, { ...start, stop: start.id }, { ...end, stop: end.id }, time, time);

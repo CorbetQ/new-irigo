@@ -8,7 +8,7 @@ import { useTransit } from '../data/state';
 import { useFollow } from '../data/follow-state';
 import { compactDate, parisDate } from '../data/time';
 import { Badge, Button, Card, Chip, Departures, Empty, IconButton, Loading, NetworkError, Row, Screen, Section, Type, Warning } from '../ui/components';
-import { useColors } from '../ui/theme';
+import { stroke, useColors } from '../ui/theme';
 import { TransitMap } from '../ui/TransitMap';
 import { linePage, stopPage, useQuery } from './shared';
 
@@ -63,7 +63,7 @@ export function Home() {
       <View pointerEvents="none" style={[styles.accentInner, { borderColor: c.coral }]} />
       <View style={styles.heroHeader}>
         <Type kind="title" accessibilityRole="header" style={[styles.heroTitle, { color: c.heroText }]}>On bouge{' '}?</Type>
-        <View style={[styles.heroIcon, { backgroundColor: c.coral }]}><TramFront color={c.popInk} size={25} strokeWidth={2.25} /></View>
+        <View style={[styles.heroIcon, { backgroundColor: c.coral }]}><TramFront color={c.popInk} size={25} strokeWidth={stroke.activeIcon} /></View>
       </View>
       <Button title="Chercher un itinéraire" icon={ArrowRight} trailing primary onPress={() => router.push('/journey')} />
       {session ? <Button title="Reprendre mon trajet" icon={TramFront} onPress={() => router.push('/suivi')} /> : null}
@@ -71,7 +71,7 @@ export function Home() {
 
     <View style={styles.location}>
       <View style={styles.locationLabel}>
-        <MapPin size={17} color={c.primary} /><Type kind="small" style={styles.flex}>{currentPlace}</Type>
+        <MapPin size={17} strokeWidth={stroke.icon} color={c.primary} /><Type kind="small" style={styles.flex}>{currentPlace}</Type>
       </View>
       <IconButton icon={LocateFixed} title="Utiliser ma position" selected={d.positionState === 'ready'} onPress={() => void d.locate()} />
     </View>
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
   heroHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   heroTitle: { flex: 1, paddingTop: 1 },
   heroIcon: { width: 52, height: 52, borderRadius: 19, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '10deg' }] },
-  accent: { position: 'absolute', right: -54, top: -99, width: 221, height: 221, borderRadius: 111, borderWidth: 2, opacity: .21 },
+  accent: { position: 'absolute', right: -54, top: -99, width: 221, height: 221, borderRadius: 111, borderWidth: 4, opacity: .21 },
   accentInner: { position: 'absolute', right: -21, top: -76, width: 167, height: 167, borderRadius: 84, borderWidth: 17, opacity: .09 },
   location: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   locationLabel: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },

@@ -4,7 +4,7 @@ set -euo pipefail
 if [[ ! -s assets/transit.db ]]; then
   NODE_USE_ENV_PROXY=1 npm run data:transit
 fi
-if ! python3 -c 'import sqlite3; c=sqlite3.connect("file:assets/walking.db?mode=ro",uri=True); assert c.execute("PRAGMA user_version").fetchone()[0]==2' 2>/dev/null; then
+if ! python3 -c 'import sqlite3; c=sqlite3.connect("file:assets/walking.db?mode=ro",uri=True); assert c.execute("PRAGMA user_version").fetchone()[0]==3' 2>/dev/null; then
   scratch="$(mktemp -d)"
   trap 'rm -rf -- "$scratch"' EXIT
   python3 -m venv "$scratch/venv"

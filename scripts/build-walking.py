@@ -4,6 +4,7 @@ import argparse
 from collections import defaultdict
 from datetime import datetime, timezone
 from heapq import heappop, heappush
+import json
 from math import ceil, cos, floor, hypot, radians
 from pathlib import Path
 import sqlite3
@@ -23,6 +24,7 @@ DENIED = {"no", "private", "customers", "permit"}
 ALLOWED = {"yes", "designated", "permissive", "official"}
 METERS_LAT = 111_195
 METERS_LON = METERS_LAT * cos(radians(47.48))
+PLAN_GRID = 500
 
 
 def distance(a, b):
@@ -77,8 +79,35 @@ def way_kind(tags, highway):
     return PATH if highway in PEDESTRIAN else ROAD
 
 
+def plan_kind(tags, closed):
+    highway = tags.get("highway")
+    if tags.get("public_transport") == "platform" or highway == "platform" or tags.get("railway") == "platform":
+        return "platform", closed and tags.get("area") != "no"
+    if tags.get("amenity") == "shelter" or tags.get("building") == "shelter":
+        return "shelter", closed
+    if closed and tags.get("building") not in {None, "no"}:
+        return "building", True
+    if closed and (tags.get("natural") == "water" or tags.get("waterway") == "riverbank"):
+        return "water", True
+    if tags.get("waterway") in {"river", "canal", "stream"}:
+        return "water", False
+    if closed and (tags.get("leisure") in {"park", "garden", "playground"}
+                   or tags.get("landuse") in {"grass", "meadow", "recreation_ground", "village_green"}
+                   or tags.get("natural") in {"wood", "grassland", "scrub"}):
+        return "green", True
+    if tags.get("railway") in {"tram", "rail", "light_rail"} and tags.get("tunnel") != "yes":
+        return "rail", False
+    if highway in {"footway", "path", "cycleway", "steps"}:
+        return "trail", False
+    if highway in {"pedestrian", "residential", "living_street", "service", "unclassified", "track", "road"}:
+        return "street", closed and tags.get("area") == "yes"
+    if highway and highway.split("_")[0] in {"motorway", "trunk", "primary", "secondary", "tertiary"}:
+        return "avenue", False
+    return None
+
+
 class WalkingWays(osmium.SimpleHandler):
-    def __init__(self, bounds):
+    def __init__(self, bounds, stops):
         super().__init__()
         self.bounds = bounds
         self.nodes = {}
@@ -86,6 +115,31 @@ class WalkingWays(osmium.SimpleHandler):
         self.synthetic = -1
         self.crossings = {}
         self.access = {}
+        self.plan = []
+        self.plan_cells = {
+            (x + dx, y + dy)
+            for _, lon, lat in stops
+            for x, y in [(floor(lon * PLAN_GRID), floor(lat * PLAN_GRID))]
+            for dx in range(-2, 3) for dy in range(-2, 3)
+        }
+
+    def add_plan(self, kind, area, name, points):
+        if not points:
+            return
+        lons, lats = zip(*points)
+        west, south, east, north = min(lons), min(lats), max(lons), max(lats)
+        if not any((x, y) in self.plan_cells
+                   for x in range(floor(west * PLAN_GRID), floor(east * PLAN_GRID) + 1)
+                   for y in range(floor(south * PLAN_GRID), floor(north * PLAN_GRID) + 1)):
+            return
+        coordinates = []
+        last_x = last_y = 0
+        for lon, lat in points:
+            x, y = round(lon * 1e6), round(lat * 1e6)
+            coordinates.extend((x - last_x, y - last_y))
+            last_x, last_y = x, y
+        geometry = json.dumps(coordinates, separators=(",", ":"))
+        self.plan.append((kind, int(area), name, geometry, west, south, east, north))
 
     def node(self, node):
         if not node.location.valid():
@@ -96,6 +150,9 @@ class WalkingWays(osmium.SimpleHandler):
         tags = node.tags
         if tags.get("highway") == "crossing":
             self.crossings[node.id] = crossing_kind(tags)
+            self.add_plan("crossing", False, None, [(node.lon, node.lat)])
+        if tags.get("amenity") == "shelter" or tags.get("shelter_type") == "public_transport":
+            self.add_plan("shelter", False, None, [(node.lon, node.lat)])
         access = wheelchair_access(tags)
         if access == BLOCKED:
             self.access[node.id] = access
@@ -118,6 +175,14 @@ class WalkingWays(osmium.SimpleHandler):
 
     def way(self, way):
         tags = way.tags
+        plan = plan_kind(tags, way.is_closed())
+        if plan:
+            west, south, east, north = self.bounds
+            points = [(node.lon, node.lat) for node in way.nodes if node.location.valid()]
+            if len(points) >= 2 and any(west <= lon <= east and south <= lat <= north for lon, lat in points):
+                kind, area = plan
+                name = tags.get("name") if kind in {"avenue", "street", "green", "water"} else None
+                self.add_plan(kind, area, name, points)
         highway = tags.get("highway")
         foot = tags.get("foot")
         if (
@@ -195,7 +260,7 @@ def build(pbf, transit, output, source_url):
     if not stops:
         raise ValueError("Aucun arrêt dans le GTFS")
     lons, lats = zip(*[(lon, lat) for _, lon, lat in stops])
-    ways = WalkingWays((min(lons) - .055, min(lats) - .038, max(lons) + .055, max(lats) + .038))
+    ways = WalkingWays((min(lons) - .055, min(lats) - .038, max(lons) + .055, max(lats) + .038), stops)
     ways.apply_file(str(pbf), locations=True, idx="flex_mem")
     if len(ways.nodes) < 1000:
         raise ValueError("Le fichier OSM ne couvre pas Angers")
@@ -216,12 +281,15 @@ def build(pbf, transit, output, source_url):
     pending.unlink(missing_ok=True)
     with sqlite3.connect(pending) as db:
         db.executescript("""
-            PRAGMA user_version=2;
+            PRAGMA user_version=3;
             CREATE TABLE node (id INTEGER PRIMARY KEY, lon REAL NOT NULL, lat REAL NOT NULL, gx INTEGER NOT NULL, gy INTEGER NOT NULL);
             CREATE TABLE edge (src INTEGER NOT NULL, dst INTEGER NOT NULL, meters INTEGER NOT NULL, kind INTEGER NOT NULL, access INTEGER NOT NULL, PRIMARY KEY(src,dst)) WITHOUT ROWID;
             CREATE TABLE platform (stop TEXT PRIMARY KEY, node INTEGER NOT NULL, meters INTEGER NOT NULL, lon REAL NOT NULL, lat REAL NOT NULL);
             CREATE TABLE footpath (src TEXT NOT NULL, dst TEXT NOT NULL, meters INTEGER NOT NULL, wheelchair_meters INTEGER, PRIMARY KEY(src,dst)) WITHOUT ROWID;
             CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE station_feature (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, area INTEGER NOT NULL,
+                name TEXT, geometry TEXT NOT NULL, west REAL NOT NULL, south REAL NOT NULL, east REAL NOT NULL, north REAL NOT NULL);
+            CREATE INDEX station_feature_bounds ON station_feature(west,south);
         """)
         db.executemany("INSERT INTO node VALUES (?,?,?,?,?)", (
             (node_ids[node], *point, *cell(*point)) for node, point in ways.nodes.items()
@@ -232,6 +300,7 @@ def build(pbf, transit, output, source_url):
         db.executemany("INSERT INTO platform VALUES (?,?,?,?,?)", (
             (stop, node_ids[node], cost, lon, lat) for stop, node, cost, lon, lat in attachments
         ))
+        db.executemany("INSERT INTO station_feature(kind,area,name,geometry,west,south,east,north) VALUES (?,?,?,?,?,?,?,?)", ways.plan)
         def footpaths():
             for stop, node, cost, _, _ in attachments:
                 step_free = dict(transfers(ways.edges, node, cost, platforms, wheelchair=True))
@@ -247,7 +316,7 @@ def build(pbf, transit, output, source_url):
         ))
         db.execute("CREATE INDEX node_grid ON node(gx,gy)")
     pending.replace(output)
-    print(f"{len(ways.nodes)} nœuds, {len(attachments)}/{len(stops)} quais connectés")
+    print(f"{len(ways.nodes)} nœuds, {len(attachments)}/{len(stops)} quais connectés, {len(ways.plan)} éléments de plan")
 
 
 if __name__ == "__main__":

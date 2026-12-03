@@ -6,7 +6,7 @@ import { metadata, type Metadata, type Reader } from './network';
 import { compactDate, nowSeconds, parisDate } from './time';
 
 const bundled = 'irigo-bundled-v1.db';
-const walking = 'irigo-walking-v2.db';
+const walking = 'irigo-walking-v3.db';
 const pointer = 'active-transit-v1';
 const candidateName = /^irigo-update-\d+\.db$/;
 
@@ -44,16 +44,18 @@ export async function loadLocal() {
     await SQLite.importDatabaseFromAssetAsync(bundled, { assetId: require('../../assets/transit.db') });
     transit = await openTransit(bundled);
   }
+  await SQLite.importDatabaseFromAssetAsync(walking, { assetId: require('../../assets/walking.db') });
+  const footsteps = reader(await SQLite.openDatabaseAsync(walking));
   try {
     const directory = new Directory(SQLite.defaultDatabaseDirectory);
     for (const file of directory.list()) {
-      if (candidateName.test(file.name) && file.name !== current) await SQLite.deleteDatabaseAsync(file.name);
+      if (file.name === 'irigo-walking-v2.db' || (candidateName.test(file.name) && file.name !== current)) {
+        await SQLite.deleteDatabaseAsync(file.name);
+      }
     }
   } catch {
     // Cleanup is optional when storage is temporarily unavailable.
   }
-  await SQLite.importDatabaseFromAssetAsync(walking, { assetId: require('../../assets/walking.db') });
-  const footsteps = reader(await SQLite.openDatabaseAsync(walking));
   return { transit, footsteps };
 }
 

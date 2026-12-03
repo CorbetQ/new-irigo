@@ -1,17 +1,17 @@
 import { Tabs } from 'expo-router';
 import { House, Route, Settings2, Megaphone } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
-import { useColors } from '../../src/ui/theme';
+import { stroke, useColors } from '../../src/ui/theme';
 
 export default function TabNavigation() {
   const c = useColors();
   const tab = (Icon: typeof House) => ({ focused }: { focused: boolean }) =>
-    <View style={[styles.icon, { backgroundColor: focused ? c.lime : 'transparent' }]}><Icon size={20} color={focused ? c.limeInk : c.muted} strokeWidth={focused ? 2.5 : 2} /></View>;
+    <View style={[styles.icon, { backgroundColor: focused ? c.lime : 'transparent' }]}><Icon size={20} color={focused ? c.limeInk : c.muted} strokeWidth={focused ? stroke.activeIcon : stroke.icon} /></View>;
   return <Tabs screenOptions={{
     headerShown: false,
     tabBarActiveTintColor: c.primary,
     tabBarInactiveTintColor: c.muted,
-    tabBarStyle: { backgroundColor: c.surface, borderTopColor: c.border, paddingTop: 4, minHeight: 65 },
+    tabBarStyle: { backgroundColor: c.surface, borderTopColor: c.border, borderTopWidth: stroke.border, paddingTop: 4, minHeight: 65 },
     tabBarLabelStyle: { fontSize: 12, fontWeight: '700', marginBottom: 5 },
     sceneStyle: { backgroundColor: c.bg },
   }}>

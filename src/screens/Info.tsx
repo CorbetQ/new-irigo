@@ -7,7 +7,7 @@ import { useQuery } from './shared';
 import { useTransit } from '../data/state';
 import { clock, displayDate } from '../data/time';
 import { Badge, Button, Card, Chip, Empty, PageTitle, Screen, Section, Type, Warning } from '../ui/components';
-import { useColors } from '../ui/theme';
+import { stroke, useColors } from '../ui/theme';
 
 export function NoticeCard({ notice }: { notice: Notice }) {
   const { lineById, now, network } = useTransit();
@@ -18,7 +18,8 @@ export function NoticeCard({ notice }: { notice: Notice }) {
   return <Card><View style={styles.notice}>
     <View style={styles.noticeHead}>
       <View style={[styles.noticeIcon, { backgroundColor: c.alertBg }]}>
-        {notice.category === 'Travaux' ? <Construction size={19} color={c.alert} /> : <Megaphone size={18} color={c.alert} />}
+        {notice.category === 'Travaux' ? <Construction size={19} strokeWidth={stroke.icon} color={c.alert} />
+          : <Megaphone size={18} strokeWidth={stroke.icon} color={c.alert} />}
       </View>
       <View style={styles.grow}><Type>{notice.title}</Type><Type kind="small" muted>{notice.category}</Type></View>
     </View>

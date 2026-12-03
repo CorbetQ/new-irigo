@@ -10,7 +10,7 @@ import { useFollow } from '../data/follow-state';
 import { wheelchairDetailsKnown } from '../data/navigation';
 import { clock, compactDate, localDeparture, nowSeconds, parisDate } from '../data/time';
 import { Badge, Button, Card, Chip, Empty, Field, Loading, NetworkError, PageTitle, Row, Screen, Section, Type, Warning } from '../ui/components';
-import { useColors } from '../ui/theme';
+import { stroke, useColors } from '../ui/theme';
 import { TransitMap } from '../ui/TransitMap';
 import { useQuery } from './shared';
 
@@ -208,7 +208,7 @@ export function JourneyScreen() {
     {result.length ? <Section title="Itinéraires proposés">{result.map((item, index) =>
       <Result key={`${item.arrival}/${item.boardings}/${item.departure}`} option={item} preferred={index === 0} timetable={plannedTimetable.current} />
     )}</Section> : null}
-    {!attempted && !busy ? <Type kind="small" muted><RouteIcon size={15} /> Calcul sur le téléphone · bus, tram et marche</Type> : null}
+    {!attempted && !busy ? <Type kind="small" muted><RouteIcon size={15} strokeWidth={stroke.icon} /> Calcul sur le téléphone · bus, tram et marche</Type> : null}
   </Screen>;
 }
 

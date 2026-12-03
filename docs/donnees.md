@@ -24,7 +24,7 @@ curl -fL https://download.geofabrik.de/europe/france/pays-de-la-loire-latest.osm
 npm run data:walking -- /tmp/pays-de-la-loire.osm.pbf
 ```
 
-Le graphe conserve les chemins ouverts aux piétons et l’orientation explicite à pied. Il est reconstruit avec les bases de chaque release. Le client relie les points de départ, d’arrivée et les nouveaux arrêts proches au graphe existant. Les correspondances précalculées couvrent les quais de l’instantané embarqué.
+Le graphe conserve les chemins ouverts aux piétons et l’orientation explicite à pied. Il est reconstruit avec les bases de chaque release. Le client relie les points de départ, d’arrivée et les nouveaux arrêts proches au graphe existant. Les correspondances précalculées couvrent les quais de l’instantané embarqué. Cette base contient aussi les tracés OpenStreetMap des abords des arrêts. Le plan est dessiné sur l’appareil avec les bâtiments, rues, voies, traversées, quais et abris cartographiés. Les repères et codes des quais proviennent du GTFS Irigo.
 
 ## Temps réel
 

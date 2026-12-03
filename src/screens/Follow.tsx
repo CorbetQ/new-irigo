@@ -17,9 +17,11 @@ import {
 import { angers, departures, getStop, meters, platforms, platformServices, rideVisits } from '../data/network';
 import { predictions, type Prediction } from '../data/realtime';
 import { useTransit } from '../data/state';
+import { stationFeatures, stationFrame } from '../data/station-plan';
 import { clock, nowSeconds } from '../data/time';
 import { Badge, Button, IconButton, Loading, Type, Warning } from '../ui/components';
-import { lineColors, useColors } from '../ui/theme';
+import { lineColors, stroke, useColors } from '../ui/theme';
+import { StationPlan } from '../ui/StationPlan';
 import { TransitMap } from '../ui/TransitMap';
 import { useQuery } from './shared';
 
@@ -173,8 +175,8 @@ function WalkingMode({ leg, pair, reduced, recenter, platformNext }: ModeProps &
   return <>
     <TransitMap fill center={trace[0] ?? target ?? angers} zoom={16} frame={frame} recenter={recenter} reducedMotion={reduced}
       position={position} routes={[
-        { id: 'walk', path: trace, color: c.primary, width: 7, opacity: .73 },
-        { id: 'walk-next', path: step?.trace ?? [], color: c.primary, width: 11 },
+        { id: 'walk', path: trace, color: c.primary, width: 9, opacity: .73 },
+        { id: 'walk-next', path: step?.trace ?? [], color: c.primary, width: 13 },
       ]} />
     <View style={[styles.walkSheet, { backgroundColor: c.lavender }]}>
       <View style={styles.center}>
@@ -203,7 +205,7 @@ function countdown(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function PlatformMode({ ride, pair, reduced, recenter }: ModeProps & { ride: Ride }) {
+function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   const d = useTransit();
   const c = useColors();
   const { session, goTo, confirmPlatform } = useFollow();
@@ -221,6 +223,8 @@ function PlatformMode({ ride, pair, reduced, recenter }: ModeProps & { ride: Rid
       return { selected, bays, routes };
     })();
   }, [timetable, ride.boardStop]);
+  const { value: plan, failed: planFailed } = useQuery(() => station && d.walking
+    ? stationFeatures(d.walking, stationFrame(station.selected, station.bays)) : undefined, [station, d.walking]);
   const now = Math.max(d.now, nowSeconds());
   const predicted = predictions(d.live.trip, now)(ride.tripId, ride.date, ride.boardSeq, ride.boardStop, ride.scheduledDeparture, 'departure');
   const ready = !!session?.platformReady;
@@ -247,13 +251,6 @@ function PlatformMode({ ride, pair, reduced, recenter }: ModeProps & { ride: Rid
   }, [session, station, predicted.skipped, ready, pair, now, ride, d.live.vehicle, confirmPlatform, goTo]);
 
   if (!ready || showPlan) {
-    const markers = station?.bays.map((bay) => ({
-      ...bay, label: bay.code || bay.id, selected: bay.id === station.selected.id,
-    }));
-    const span = station ? Math.max(0, ...station.bays.map((bay) => meters(station.selected, bay))) : 0;
-    const frame = station ? {
-      center: station.selected, zoom: span > 130 ? 16.5 : span > 64 ? 17.25 : span > 32 ? 18 : 18.5,
-    } : undefined;
     return <>
       <View style={[styles.planHeader, { backgroundColor: c.coral }]}>
         <Type kind="heading" style={[styles.centerText, { color: c.popInk }]}>{station?.selected.name ?? ride.from}</Type>
@@ -261,8 +258,10 @@ function PlatformMode({ ride, pair, reduced, recenter }: ModeProps & { ride: Rid
           <Type kind="small" style={[styles.centerText, { color: c.popInk }]}>{`Vers ${ride.headsign || ride.to}`}</Type>
         </View>
       </View>
-      <TransitMap fill center={station?.selected ?? angers} frame={frame} zoom={18} recenter={recenter} reducedMotion={reduced}
-        markers={markers} stops={station?.bays} position={reliableFix(pair?.current, now) ? pair?.current : undefined} />
+      {station ? <StationPlan selected={station.selected} stops={station.bays} features={plan ?? []}
+        position={reliableFix(pair?.current, now) ? pair?.current : undefined} />
+        : <View style={styles.grow}>{station === null ? <Warning text="Plan indisponible" /> : <Loading label="Chargement du plan" />}</View>}
+      {planFailed ? <Warning text="Les détails OpenStreetMap sont indisponibles pour cet arrêt." /> : null}
       <View style={[styles.bays, { backgroundColor: c.surface }]}>
         {!station ? <Type kind="small" muted>{station === null ? 'Plan indisponible' : 'Chargement des quais'}</Type> : <ScrollView
           style={styles.bayList} contentContainerStyle={styles.bayRows} showsVerticalScrollIndicator={false}>
@@ -285,7 +284,7 @@ function PlatformMode({ ride, pair, reduced, recenter }: ModeProps & { ride: Rid
                   </View>;
                 }) : <Type kind="small" muted>Lignes non renseignées</Type>}
               </View>
-              {selected ? <MapPin size={17} color={c.popInk} /> : null}
+              {selected ? <MapPin size={17} strokeWidth={stroke.activeIcon} color={c.popInk} /> : null}
             </View>;
           })}
         </ScrollView>}
@@ -385,7 +384,7 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
       }) : failed || visits ? <Warning text="La liste des arrêts est indisponible." /> : <Loading label="Chargement des arrêts" />}
     </ScrollView>
     <View style={[styles.rideExit, { backgroundColor: c.lavender }]}>
-      <MapPin size={21} color={c.popInk} />
+      <MapPin size={21} strokeWidth={stroke.activeIcon} color={c.popInk} />
       <View style={styles.grow}><Type kind="body" style={{ color: c.popInk }}>{ride.to}</Type>
         {!!remaining && !exit?.skipped ? <Type kind="caption" style={{ color: c.popInk }}>
           {`Descendre dans ${remaining} arrêt${remaining > 1 ? 's' : ''}`}
@@ -417,11 +416,11 @@ export function FollowScreen() {
         else router.replace('/');
       }} />
       <View style={[styles.mode, { backgroundColor: color }]}>
-        <Icon size={18} color={c.popInk} />
+        <Icon size={18} strokeWidth={stroke.icon} color={c.popInk} />
         <Type kind="body" style={{ color: c.popInk }}>{stage ? headings[stage.kind] : session ? 'Arrivée' : 'Suivi'}</Type>
         {stage && session ? <Type kind="caption" style={{ color: c.popInk }}>{session.index + 1}/{stages.length}</Type> : null}
       </View>
-      {stage ? <IconButton title={unavailable ? 'Activer la localisation dans les réglages' : 'Recentrer la vue'}
+      {stage && (unavailable || stage.kind === 'walk') ? <IconButton title={unavailable ? 'Activer la localisation dans les réglages' : 'Recentrer la vue'}
         icon={LocateFixed} onPress={() => unavailable ? void Linking.openSettings() : setRecenter(recenter + 1)} />
         : <View style={styles.headerSpace} />}
     </View>
@@ -471,11 +470,11 @@ const styles = StyleSheet.create({
   rideHead: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 12, padding: 10, borderRadius: 20, gap: 8 },
   timeline: { paddingHorizontal: 13, paddingTop: 7, paddingBottom: 7 },
   visit: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 7, paddingVertical: 9, borderRadius: 14, gap: 9 },
-  rail: { width: 25, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
-  railLine: { position: 'absolute', width: 4 },
+  rail: { width: 31, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  railLine: { position: 'absolute', width: stroke.timeline },
   railAbove: { top: -9, bottom: '50%' },
   railBelow: { top: '50%', bottom: -9 },
-  railDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 3 },
+  railDot: { width: 20, height: 20, borderRadius: 10, borderWidth: 4 },
   rideExit: { flexDirection: 'row', alignItems: 'center', padding: 10, marginHorizontal: 12, borderRadius: 19, gap: 10 },
   finish: { flex: 1, justifyContent: 'center', padding: 20, gap: 18 },
 });
