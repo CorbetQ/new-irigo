@@ -7,6 +7,7 @@ import { useFonts } from 'expo-font';
 import { FollowProvider } from '../src/data/follow-state';
 import { TransitProvider } from '../src/data/state';
 import { PlacesProvider } from '../src/data/places-state';
+import { LiveBoardsProvider } from '../src/data/live-board-state';
 import { useColors } from '../src/ui/theme';
 import { MotionProvider, useReducedMotion } from '../src/ui/motion';
 
@@ -19,9 +20,10 @@ function Navigation() {
     if (!ready || Platform.OS === 'web') return;
     function open(response: Notifications.NotificationResponse | null) {
       const request = response?.notification.request;
-      if (!request || request.content.data?.kind !== 'traffic' || request.identifier === opened.current) return;
+      const kind = request?.content.data?.kind;
+      if (!request || (kind !== 'traffic' && kind !== 'board') || request.identifier === opened.current) return;
       opened.current = request.identifier;
-      router.navigate('/infos');
+      router.navigate(kind === 'board' ? '/live-boards' : '/infos');
       void Notifications.clearLastNotificationResponseAsync().catch(() => {});
     }
     const sub = Notifications.addNotificationResponseReceivedListener(open);
@@ -37,5 +39,7 @@ function Navigation() {
 export default function App() {
   const [loaded, error] = useFonts({ MaineDisplay: require('../assets/fonts/BricolageGrotesque-ExtraBold.ttf') });
   if (!loaded && !error) return null;
-  return <MotionProvider><TransitProvider><PlacesProvider><FollowProvider><Navigation /></FollowProvider></PlacesProvider></TransitProvider></MotionProvider>;
+  return <MotionProvider><TransitProvider><PlacesProvider><FollowProvider>
+    <LiveBoardsProvider><Navigation /></LiveBoardsProvider>
+  </FollowProvider></PlacesProvider></TransitProvider></MotionProvider>;
 }

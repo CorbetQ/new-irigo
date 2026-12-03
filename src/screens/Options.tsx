@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { Bell, Bookmark, Database, ExternalLink, History, MapPin, Moon, Sparkles, TramFront } from 'lucide-react-native';
+import { Bell, Bookmark, Database, Download, ExternalLink, History, MapPin, Moon, RadioTower, Sparkles, TramFront } from 'lucide-react-native';
 import { Linking, StyleSheet, View } from 'react-native';
 import { getStop } from '../data/network';
 import { useTransit } from '../data/state';
@@ -35,6 +35,7 @@ export function Options() {
       <Row icon={Bookmark} title="Mes lieux" onPress={() => router.push('/places')} />
       <Row divider icon={Bell} title="Notifications trafic" subtitle={d.prefs.traffic === 'off' ? 'Désactivées'
         : d.prefs.traffic === 'favorites' ? 'Mes favoris' : 'Tout le réseau'} onPress={() => router.push('/traffic-settings')} />
+      <Row divider icon={RadioTower} title="Tableau Live" subtitle="Programme les départs de tes lignes" onPress={() => router.push('/live-boards')} />
     </Card>
     <Section title="Mes favoris">
       {favorites.length || stops?.some(Boolean) ? <Card>
@@ -46,8 +47,9 @@ export function Options() {
     </Section>
     <Section title="Données et services">
       <Card>
-        <Row icon={Database} title="Horaires enregistrés" subtitle={snapshot ? `Valables du ${dateLabel(snapshot.start)} au ${dateLabel(snapshot.end)}` : 'En attente des données'} />
-        <View style={styles.row}><Button title="Vérifier les mises à jour" onPress={() => { void d.checkStatic(true); void d.refresh(); }} /></View>
+        <Row icon={Download} title="Mise à jour de l’app" onPress={() => router.push('/app-updates')} />
+        <Row divider icon={Database} title="Horaires enregistrés" subtitle={snapshot ? `Valables du ${dateLabel(snapshot.start)} au ${dateLabel(snapshot.end)}` : 'En attente des données'} />
+        <View style={styles.row}><Button title="Actualiser les horaires" onPress={() => { void d.checkStatic(true); void d.refresh(); }} /></View>
         <Row divider icon={ExternalLink} title="Données Irigo — Angers Loire Métropole" subtitle="Horaires et temps réel · ODbL 1.0"
           onPress={() => open('https://transport.data.gouv.fr/datasets/angers-loire-metropole-reseau-irigo-gtfs-gtfs-rt-siri')} />
         <Row divider icon={MapPin} title="OpenStreetMap et OpenFreeMap" subtitle="Carte et réseau piéton"

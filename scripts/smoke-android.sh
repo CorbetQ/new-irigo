@@ -37,6 +37,9 @@ open_screen() {
 screen_contains 'Chercher un itinéraire'
 adb exec-out screencap -p > build/android-home.png
 open_screen discover 'Arrêt à environ'
-open_screen map 'Centrer sur ma position'
+open_screen map 'Options de la carte'
+open_screen live-boards 'Nouveau tableau'
+open_screen live-board 'Ajouter une ligne'
+open_screen app-updates 'Version installée'
 open_screen trips 'Voir mon récap annuel'
 open_screen traffic-settings 'Tout le réseau'

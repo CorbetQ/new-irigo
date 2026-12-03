@@ -30,6 +30,12 @@ Le graphe conserve les chemins ouverts aux piétons et l’orientation explicite
 
 Le descripteur protobuf JSON est dérivé de la [spécification officielle GTFS Realtime](https://github.com/google/transit/blob/master/gtfs-realtime/proto/gtfs-realtime.proto), copyright 2015 The GTFS Specifications Authors, distribuée sous [Apache 2.0](../licenses/Apache-2.0.txt). Les alertes Irigo sont lues en protobuf malgré leur en-tête HTTP JSON. Chaque flux est renouvelé indépendamment lorsque l’application est active. Les seuils de fraîcheur sont de 90 secondes pour les passages et positions, et 10 minutes pour les alertes.
 
+Les Tableaux Live utilisent les horaires Irigo des arrêts et terminus choisis. Les prochaines occurrences sont préparées sur l’appareil, dans le fuseau Europe/Paris. Les estimations en temps réel sont ajoutées lors des vérifications du flux. En arrière-plan, le système décide de la fréquence de ces vérifications.
+
+## Découvertes
+
+Le périmètre couvre les 29 communes d’Angers Loire Métropole. Les lieux correspondent à des éléments OpenStreetMap identifiés dans le catalogue. Le GTFS Irigo sert à trouver les arrêts les plus proches. La distance affichée est calculée à vol d’oiseau. [Périmètre INSEE](https://www.insee.fr/fr/metadonnees/geographie/intercommunalite/244900015-angers-loire-metropole) · [© les contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright)
+
 ## Calcul d’itinéraire
 
 Le [Connection Scan Algorithm](https://arxiv.org/abs/1703.05997) parcourt les connexions triées par heure de départ, avec une meilleure arrivée par arrêt et nombre d’embarquements. La recherche couvre les cinq prochaines heures autour du départ choisi et jusqu’à trois embarquements. L’accès à pied et la sortie sont limités à environ 1,3 km chacun. Les correspondances utilisent les chemins piétons et un temps de changement minimal de 55 secondes. Les informations d’accessibilité des quais correspondent aux données officielles, certaines restant inconnues.

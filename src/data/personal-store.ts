@@ -1,4 +1,5 @@
 import * as SQLite from 'expo-sqlite';
+import { validBoard, type LiveBoard } from './live-board';
 import { completeTrip, isPoint, type CompletedTrip, type FollowSession, type SavedPlace } from './personal';
 import { stagesFor } from './navigation';
 import { nowSeconds } from './time';
@@ -17,6 +18,7 @@ async function open() {
       CREATE INDEX IF NOT EXISTS completed_trips_finished ON completed_trips(finished DESC);
       CREATE TABLE IF NOT EXISTS active_follow (slot INTEGER PRIMARY KEY CHECK (slot = 1), body TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS traffic_sent (key TEXT PRIMARY KEY NOT NULL, sent INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS live_boards (id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL);
     `);
     return db;
   } catch (error) {
@@ -67,6 +69,20 @@ export async function writePlace(place: SavedPlace) {
 }
 
 export const deletePlace = (id: string) => transaction((db) => db.runAsync('DELETE FROM places WHERE id=?', [id]));
+
+export async function readLiveBoards() {
+  return (await (await database()).getAllAsync<{ body: string }>('SELECT body FROM live_boards ORDER BY rowid'))
+    .map((row) => JSON.parse(row.body) as LiveBoard);
+}
+
+export function writeLiveBoard(board: LiveBoard) {
+  const normalized = { ...board, title: board.title.trim(), days: [...new Set(board.days)].sort((a, b) => a - b) };
+  if (!validBoard(normalized)) throw new Error('Tableau Live incomplet');
+  return transaction((db) => db.runAsync(`INSERT INTO live_boards (id, body) VALUES (?, ?)
+    ON CONFLICT(id) DO UPDATE SET body=excluded.body`, [board.id, JSON.stringify(normalized)]));
+}
+
+export const removeLiveBoard = (id: string) => transaction((db) => db.runAsync('DELETE FROM live_boards WHERE id=?', [id]));
 
 export async function completedTrips() {
   return (await (await database()).getAllAsync<{ body: string }>('SELECT body FROM completed_trips ORDER BY finished DESC, id'))

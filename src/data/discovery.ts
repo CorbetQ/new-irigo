@@ -1,10 +1,11 @@
+import almPlaces from './alm-discoveries.json';
 import type { Place } from './journey';
-import { around, groupStops, type Reader, type Stop } from './network';
+import { meters, type Reader, type Stop } from './network';
 
-type PointOfInterest = Place & { id: string; category: string; idea: string; source: string };
+type PointOfInterest = Place & { id: string; commune: string; category: string; idea: string; source: string };
 const gardens = 'https://www.angers.fr/vivre-a-angers/la-nature-a-angers/les-parcs-et-jardins-publics/patrimoine/parcs-et-jardins/';
 const museums = 'https://musees.angers.fr/lieux/';
-export const discoveryPlaces: PointOfInterest[] = [
+const angersPlaces = [
   { id: 'chateau', name: 'Château d’Angers', lat: 47.46938, lon: -.55822, category: 'Patrimoine',
     idea: 'Lève les yeux vers les tours de schiste et de tuffeau. À l’intérieur, la tapisserie de l’Apocalypse change d’échelle.',
     source: 'https://www.chateau-angers.fr/' },
@@ -33,15 +34,30 @@ export const discoveryPlaces: PointOfInterest[] = [
     idea: 'Un détour pour les curieux de nature, des fossiles aux collections du vivant.',
     source: `${museums}museum-des-sciences-naturelles/index.html` },
 ];
+export const discoveryPlaces: PointOfInterest[] = [
+  ...angersPlaces.map((place) => ({ ...place, commune: 'Angers' })),
+  ...almPlaces,
+];
 
 export const discoveryPlace = (id: string) => discoveryPlaces.find((place) => place.id === id);
 export type Discovery = { place: PointOfInterest; stop: Stop & { distance: number } };
 
 export async function discoveries(db: Reader): Promise<Discovery[]> {
-  const pairs = await Promise.all(discoveryPlaces.map(async (place) => ({
-    place, stop: groupStops(await around(db, place, 650), 1)[0],
-  })));
-  return pairs.filter(({ stop }) => !!stop);
+  const stops = await db.all<Stop>(`
+    SELECT s.id, s.code, s.name, s.lat, s.lon, s.wheelchair FROM stops s WHERE EXISTS (
+      SELECT 1 FROM times x JOIN trips t ON t.id = x.trip JOIN routes r ON r.id = t.route
+      WHERE x.stop = s.id AND x.pickup = 0 AND r.category <> 'Lignes spéciales'
+        AND EXISTS (SELECT 1 FROM times next WHERE next.trip = x.trip AND next.seq > x.seq)
+    ) ORDER BY s.id
+  `);
+  return discoveryPlaces.flatMap((place) => {
+    let nearest: Discovery['stop'] | undefined;
+    for (const stop of stops) {
+      const distance = meters(stop, place);
+      if (distance <= 1500 && (!nearest || distance < nearest.distance)) nearest = { ...stop, distance };
+    }
+    return nearest ? [{ place, stop: nearest }] : [];
+  });
 }
 
 export function chooseDiscovery(pool: Discovery[], lastStop?: string, random = Math.random) {

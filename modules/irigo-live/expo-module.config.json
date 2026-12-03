@@ -1,4 +1,8 @@
 {
   "platforms": ["android"],
-  "android": { "modules": ["io.github.corbetq.irigolive.IrigoLiveModule"] }
+  "android": { "modules": [
+    "io.github.corbetq.irigolive.IrigoLiveModule",
+    "io.github.corbetq.irigolive.IrigoUpdatesModule",
+    "io.github.corbetq.irigolive.IrigoLiveBoardsModule"
+  ] }
 }

@@ -20,7 +20,9 @@
       "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#241039"
+        "backgroundImage": "./assets/adaptive-background.png",
+        "monochromeImage": "./assets/adaptive-monochrome.png",
+        "backgroundColor": "#EBD8FB"
       }
     },
     "plugins": [
@@ -41,12 +43,17 @@
         {
           "image": "./assets/adaptive-icon.png",
           "imageWidth": 132,
-          "backgroundColor": "#241039"
+          "backgroundColor": "#EBD8FB",
+          "dark": { "backgroundColor": "#322045" }
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        { "icon": "./assets/notification-icon.png", "color": "#DB164D" }
+      ],
       "expo-background-task",
-      "expo-widgets"
+      "expo-widgets",
+      "./plugins/with-scheduled-live-boards"
     ]
   }
 }

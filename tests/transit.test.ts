@@ -3,8 +3,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Root } from 'protobufjs/light';
 import { category, records, seconds, type SqlValue } from '../src/data/gtfs';
-import { discoveries } from '../src/data/discovery';
+import { discoveries, discoveryPlaces } from '../src/data/discovery';
 import { planJourney, scan, type Place } from '../src/data/journey';
+import { boardActivity, type LiveBoard } from '../src/data/live-board';
 import { departures, metadata, platformServices, routes, searchStops, type Connection, type Reader } from '../src/data/network';
 import { decodeFeed, getNotices, isFresh, noticeState, predictions } from '../src/data/realtime';
 import descriptor from '../src/data/gtfs-realtime-schema.json';
@@ -146,10 +147,20 @@ test('les bases embarquées donnent des départs et un itinéraire sur le résea
     assert.ok(foch.some((service) => service.stop === '2FMBL' && service.route === 'C' && service.terminus === 'Belle-Beille Campus'));
     assert.ok((await favoritePlatforms(db, ['1FMBL'])).includes('2FMBL'));
     const destinations = await discoveries(db);
-    assert.ok(destinations.length >= 7 && new Set(destinations.map(({ stop }) => stop.name)).size >= 6);
-    assert.ok(destinations.every(({ stop }) => stop.distance <= 650));
+    assert.equal(destinations.length, discoveryPlaces.length);
+    assert.equal(new Set(destinations.map(({ place }) => place.commune)).size, 29);
+    assert.ok(destinations.every(({ stop }) => stop.distance <= 1500));
     const filtered = await departures(db, info, ['1FMBL', '2FMBL'], time, undefined, undefined, 5, 24, time, 'Roseraie');
     assert.ok(filtered.length && filtered.every((item) => item.headsign === 'Roseraie' && item.stop === '1FMBL'));
+    const board: LiveBoard = {
+      id: 'a'.repeat(32), title: 'Retour', time: '12:15', days: [1, 2, 3, 4, 5, 6, 7], duration: 60, enabled: true, updatedAt: time,
+      lines: [{ route: 'C', name: 'C', stops: ['1FMBL', '2FMBL'], stopName: 'Foch–Maison Bleue', direction: 'Roseraie' }],
+    };
+    const card = await boardActivity(db, info, board, { key: 'test', boardId: board.id, title: board.title, startsAt: time, endsAt: time + 3600 }, time);
+    const expected = filtered.filter((item) => item.route === 'C');
+    assert.ok(card.rows[0].departures.length > 0);
+    assert.equal(card.rows[0].departures[0].time, expected[0].time);
+    assert.ok(card.rows[0].departures.every((item) => !item.live));
     const start = (await searchStops(db, 'Ralliement')).find((stop) => stop.id === '1RALL')!;
     const end = (await searchStops(db, 'Belle-Beille Campus')).find((stop) => stop.id === '1BBCA')!;
     assert.ok(start && end);

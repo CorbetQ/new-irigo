@@ -78,7 +78,7 @@ export function TransitMap({
       onDidFinishLoadingMap={focus}
       onLongPress={onPin ? ({ nativeEvent: { lngLat: [lon, lat] } }) => onPin({ lat, lon }) : undefined}
       onRegionDidChange={frame || onPan ? (event) => {
-        if (frame && event.nativeEvent.userInteraction) browsing.current = true;
+        if (event.nativeEvent.userInteraction) browsing.current = true;
         if (onPan) void map.current?.getCenter().then(([lon, lat]) => onPan({ lon, lat })).catch(() => {});
       } : undefined}
     >
