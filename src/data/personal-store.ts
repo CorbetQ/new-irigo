@@ -30,6 +30,12 @@ async function database() {
   return opening;
 }
 
+export async function createPersonalId() {
+  const row = await (await database()).getFirstAsync<{ id: string }>('SELECT lower(hex(randomblob(16))) AS id');
+  if (!row?.id) throw new Error('Impossible de créer l’identifiant');
+  return row.id;
+}
+
 async function transaction<T>(work: (db: SQLite.SQLiteDatabase) => Promise<T>) {
   const result = writeTail.then(async () => {
     const db = await database();

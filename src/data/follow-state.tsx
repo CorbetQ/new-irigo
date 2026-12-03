@@ -1,4 +1,3 @@
-import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import { moveFollow } from './follow-progress';
@@ -7,7 +6,7 @@ import type { Journey, Place } from './journey';
 import { enableBackgroundLocation, publishLive, stopBackgroundLocation, stopLiveIfOff } from './live-monitor';
 import { stagesFor } from './navigation';
 import { allowNotifications } from './notifications';
-import { activeFollow, changeFollow } from './personal-store';
+import { activeFollow, changeFollow, createPersonalId } from './personal-store';
 import type { FollowSession } from './personal';
 import { useTransit } from './state';
 import { transitForFollow, type LocalNetwork } from './storage';
@@ -125,10 +124,11 @@ export function FollowProvider({ children }: { children: ReactNode }) {
   return <Follow.Provider value={{
     session,
     start: async (journey, network, origin, destination) => {
+      const id = await createPersonalId();
       const selected = network ?? d.network;
       const ids = [...new Set(journey.legs.flatMap((leg) => leg.kind === 'ride' ? [leg.route] : []))];
-      const routeNames = ids.map((id) => ({ id, name: d.lineById.get(id)?.name ?? id, mode: d.lineById.get(id)?.mode }));
-      await edit(() => ({ id: randomUUID(), revision: 0, startedAt: nowSeconds(), journey, routeNames, origin, destination,
+      const routeNames = ids.map((route) => ({ id: route, name: d.lineById.get(route)?.name ?? route, mode: d.lineById.get(route)?.mode }));
+      await edit(() => ({ id, revision: 0, startedAt: nowSeconds(), journey, routeNames, origin, destination,
         timetableName: selected?.name, index: 0, walkInstruction: 0, platformReady: false, liveMode: 'off' }));
       setPinned(selected);
       await stopLiveIfOff().catch(() => {});

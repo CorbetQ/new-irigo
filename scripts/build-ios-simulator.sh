@@ -11,6 +11,8 @@ xcodebuild -workspace "$workspace" -scheme "$project" -configuration Release -sd
 
 app="$(find "$derived_data/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
 test -n "$app"
+test -d "$app/PlugIns/ExpoWidgetsTarget.appex"
+grep -aq 'MaineJourney' "$app/main.jsbundle"
 
 device="$(xcrun simctl list -j devices available | python3 -c '
 import json, sys

@@ -1,5 +1,4 @@
 import * as BackgroundTask from 'expo-background-task';
-import * as Crypto from 'expo-crypto';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
@@ -47,10 +46,7 @@ export async function sendTrafficAlerts(feed: Feed | undefined, prefs: Preferenc
   if (prefs.traffic === 'off' || Platform.OS === 'web' || !isFresh(feed, 'alert', now) || !await notificationsAllowed('traffic')) return;
   const candidates = trafficCandidates(feed, await withPlatforms(prefs), now);
   if (!candidates.length) return;
-  const items = await Promise.all(candidates.map(async (notice) => ({ notice,
-    key: await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, noticeFingerprint(notice)),
-  })));
-  const byKey = new Map(items.map(({ notice, key }) => [key, notice]));
+  const byKey = new Map(candidates.map((notice) => [noticeFingerprint(notice), notice]));
   const claimed = await claimTraffic([...byKey.keys()], now);
   if (!claimed.length) return;
   try {
@@ -61,7 +57,7 @@ export async function sendTrafficAlerts(feed: Feed | undefined, prefs: Preferenc
     }
     const target = JSON.stringify([latest.lines, latest.stops]) === JSON.stringify([prefs.lines, prefs.stops]) ? null : await withPlatforms(latest);
     const eligible = target ? new Set(trafficCandidates(feed, target, now).map(noticeFingerprint)) : null;
-    const keys = eligible ? claimed.filter((key) => eligible.has(noticeFingerprint(byKey.get(key)!))) : claimed;
+    const keys = eligible ? claimed.filter((key) => eligible.has(key)) : claimed;
     await releaseTraffic(claimed.filter((key) => !keys.includes(key)));
     if (!keys.length) return;
     const first = byKey.get(keys[0])!;

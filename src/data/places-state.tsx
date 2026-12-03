@@ -1,8 +1,7 @@
-import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Place } from './journey';
 import type { SavedPlace } from './personal';
-import { deletePlace, savedPlaces, writePlace } from './personal-store';
+import { createPersonalId, deletePlace, savedPlaces, writePlace } from './personal-store';
 import { nowSeconds } from './time';
 
 const Places = createContext<{
@@ -28,8 +27,9 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
   return <Places.Provider value={{
     places, error, reload: () => void load(),
     save: async (label, place, existing) => {
+      const id = existing?.id ?? await createPersonalId();
       const record = { lat: place.lat, lon: place.lon, name: place.name, stop: place.stop,
-        id: existing?.id ?? randomUUID(), label: label.trim(), createdAt: existing?.createdAt ?? nowSeconds() };
+        id, label: label.trim(), createdAt: existing?.createdAt ?? nowSeconds() };
       await writePlace(record);
       await load();
       return record;
