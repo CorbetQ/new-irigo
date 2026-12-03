@@ -1,27 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, AppState, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import {
-  Accessibility, ArrowDown, ArrowLeft, ArrowRight, Check, Clock, Footprints, LocateFixed,
-  MapPin, TrafficCone, TramFront, Trees, type LucideIcon,
+  Accessibility, ArrowDown, ArrowLeft, ArrowRight, Check, Clock, Footprints, List,
+  LocateFixed, Map as MapIcon, MapPin, TramFront,
 } from 'lucide-react-native';
 import { useFollow } from '../data/follow-state';
-import { transferFootsteps, type Ride, type Walk } from '../data/journey';
+import { transferFootsteps, type Ride, type Walk, type WalkPart } from '../data/journey';
 import {
-  path, ridingPosition, sharedPlatformDeparture, stagesFor, stopWindow, walkingAdvance, walkingInstructions, walkingLabels, type Stage,
+  atSelectedPlatform, descentConfirmed, path, reachedOnFoot, reliableFix, ridingConfirmed, ridingPosition,
+  sharedPlatformDeparture, stagesFor, stopWindow, walkingAdvance, walkingFrame, walkingInstructions,
+  type LocationFix, type LocationPair, type Stage,
 } from '../data/navigation';
-import { departures, getStop, rideVisits, type Point } from '../data/network';
+import { angers, departures, getStop, meters, platforms, platformServices, rideVisits } from '../data/network';
 import { predictions, type Prediction } from '../data/realtime';
 import { useTransit } from '../data/state';
 import { clock, nowSeconds } from '../data/time';
-import { Badge, Button, Card, Chip, Empty, IconButton, Loading, PageTitle, Row, Screen, Section, Type, Warning } from '../ui/components';
+import { Badge, Button, IconButton, Loading, Type, Warning } from '../ui/components';
 import { lineColors, useColors } from '../ui/theme';
 import { TransitMap } from '../ui/TransitMap';
 import { useQuery } from './shared';
 
 const headings = { walk: 'À pied', platform: 'À quai', ride: 'À bord' };
 const stageIcons = { walk: Footprints, platform: Clock, ride: TramFront };
+const noParts: WalkPart[] = [];
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(true);
@@ -33,82 +37,13 @@ function useReducedMotion() {
   return reduced;
 }
 
-function AnimatedStage({ identity, children }: { identity: number; children: ReactNode }) {
-  const progress = useRef(new Animated.Value(1)).current;
-  const reduced = useReducedMotion();
-  useEffect(() => {
-    if (reduced) return;
-    progress.setValue(0);
-    const entrance = Animated.timing(progress, { toValue: 1, duration: 230, useNativeDriver: true });
-    entrance.start();
-    return () => entrance.stop();
-  }, [identity, progress, reduced]);
-  return <Animated.View style={[styles.stage, {
-    opacity: reduced ? 1 : progress,
-    transform: [{ translateY: reduced ? 0 : progress.interpolate({ inputRange: [0, 1], outputRange: [13, 0] }) }],
-  }]}>{children}</Animated.View>;
-}
-
-function LiveDot({ color }: { color: string }) {
-  const wave = useRef(new Animated.Value(0)).current;
-  const reduced = useReducedMotion();
-  useEffect(() => {
-    if (reduced) return;
-    const pulse = Animated.loop(Animated.timing(wave, { toValue: 1, duration: 1800, useNativeDriver: true }));
-    pulse.start();
-    return () => pulse.stop();
-  }, [wave, reduced]);
-  return <View style={styles.dotShell}>
-    {!reduced ? <Animated.View style={[styles.dotWave, { backgroundColor: color,
-      opacity: wave.interpolate({ inputRange: [0, 1], outputRange: [.55, 0] }),
-      transform: [{ scale: wave.interpolate({ inputRange: [0, 1], outputRange: [.75, 2.15] }) }],
-    }]} /> : null}
-    <View style={[styles.dot, { backgroundColor: color }]} />
-  </View>;
-}
-
-function Hero({ stage, label, title, detail, live, children }: {
-  stage: Stage['kind']; label: string; title: string; detail?: string; live?: boolean; children?: ReactNode;
-}) {
-  const c = useColors();
-  const Icon: LucideIcon = stageIcons[stage];
-  const color = stage === 'walk' ? c.lavender : stage === 'platform' ? c.coral : c.lime;
-  return <View style={[styles.hero, { backgroundColor: color }]}>
-    <View pointerEvents="none" style={[styles.ring, { borderColor: c.popInk }]} />
-    <View style={styles.heroRow}>
-      <Type kind="small" style={[styles.grow, { color: c.popInk, fontWeight: '800' }]}>{label}</Type>
-      <View style={[styles.heroIcon, { backgroundColor: c.popInk }]}><Icon size={25} color={color} /></View>
-    </View>
-    <Type kind="title" accessibilityRole="header" style={[styles.heroTitle, { color: c.popInk }]}>{title}</Type>
-    {detail ? <View style={styles.tags}>
-      {live ? <LiveDot color={c.popInk} /> : null}
-      <Type kind="small" style={{ color: c.popInk }}>{detail}</Type>
-    </View> : null}
-    {children}
-  </View>;
-}
-
-function WalkingMode({ leg, wheelchair }: { leg: Walk; wheelchair: boolean }) {
-  const d = useTransit();
-  const c = useColors();
-  const follow = useFollow();
-  const [tracking, setTracking] = useState(false);
-  const [point, setPoint] = useState<Point>();
-  const { value: transfer, failed } = useQuery(() => {
-    if (leg.parts || !leg.fromStop || !leg.toStop || !d.network || !d.walking) return;
-    return transferFootsteps(d.network.reader, d.walking, leg.fromStop, leg.toStop, wheelchair).then((value) => value ?? null);
-  }, [d.network, d.walking, leg, wheelchair]);
-  const parts = leg.parts ?? transfer?.parts ?? [];
-  const trace = leg.trace ?? transfer?.trace ?? [];
-  const steps = useMemo(() => walkingInstructions(parts), [parts]);
-  const active = Math.min(follow.session?.walkInstruction ?? 0, Math.max(0, steps.length - 1));
-  const current = steps[active];
-  const advance = follow.setWalkInstruction;
-  const advanceRef = useRef(advance);
-  advanceRef.current = advance;
+function useJourneyLocation(enabled: boolean) {
+  const [pair, setPair] = useState<LocationPair>();
+  const [unavailable, setUnavailable] = useState(false);
+  const requested = useRef(false);
 
   useFocusEffect(useCallback(() => {
-    if (!tracking) return;
+    if (!enabled) return;
     let active = true;
     let starting = false;
     let generation = 0;
@@ -123,243 +58,424 @@ function WalkingMode({ leg, wheelchair }: { leg: Walk; wheelchair: boolean }) {
       if (subscription || starting) return;
       starting = true;
       const attempt = ++generation;
-      void Location.watchPositionAsync({ accuracy: Location.Accuracy.Balanced, distanceInterval: 8, timeInterval: 4000 }, (location) => {
-        if (!active || attempt !== generation || (location.coords.accuracy ?? 100) > 40) return;
-        const position = { lat: location.coords.latitude, lon: location.coords.longitude };
-        setPoint(position);
-        advanceRef.current((index) => walkingAdvance(steps, index, position));
-      }).then((listener) => {
+      const track = async () => {
+        let permission = await Location.getForegroundPermissionsAsync();
+        if (!permission.granted && permission.canAskAgain && !requested.current) {
+          requested.current = true;
+          permission = await Location.requestForegroundPermissionsAsync();
+        }
+        if (!active || attempt !== generation) return;
+        setUnavailable(!permission.granted);
+        if (!permission.granted) { starting = false; return; }
+        const listener = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, distanceInterval: 5, timeInterval: 4000 }, (location) => {
+          if (!active || attempt !== generation) return;
+          const { latitude: lat, longitude: lon, accuracy } = location.coords;
+          const current: LocationFix = { lat, lon, accuracy: accuracy ?? 100, epoch: location.timestamp / 1000 };
+          setPair((old) => old && old.current.epoch >= current.epoch ? old : { current, previous: old?.current });
+        });
         if (active && attempt === generation) {
           subscription = listener;
           starting = false;
         } else listener.remove();
-      }).catch(() => {
-        if (active && attempt === generation) setTracking(false);
+      };
+      void track().catch(() => {
+        if (active && attempt === generation) { starting = false; setUnavailable(true); }
       });
     }
     const app = AppState.addEventListener('change', (state) => state === 'active' ? start() : stop());
     if (AppState.currentState === 'active') start();
     return () => { active = false; stop(); app.remove(); };
-  }, [steps, tracking]));
+  }, [enabled]));
 
-  const unknown = wheelchair && (!parts.length || parts.some((item) => item.access !== 1 && item.meters > 3));
-  const kindLabel = current?.turn ? walkingLabels[current.kind] : undefined;
+  return { pair, unavailable };
+}
+
+function StageTransition({ identity, reduced, children }: { identity: number; reduced: boolean; children: ReactNode }) {
+  const progress = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (reduced) return;
+    progress.setValue(.65);
+    const entrance = Animated.timing(progress, { toValue: 1, duration: 230, useNativeDriver: true });
+    entrance.start();
+    return () => entrance.stop();
+  }, [identity, progress, reduced]);
+  return <Animated.View style={[styles.grow, { opacity: reduced ? 1 : progress }]}>{children}</Animated.View>;
+}
+
+function LiveDot({ color, reduced }: { color: string; reduced: boolean }) {
+  const wave = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduced) return;
+    const pulse = Animated.loop(Animated.timing(wave, { toValue: 1, duration: 1800, useNativeDriver: true }));
+    pulse.start();
+    return () => pulse.stop();
+  }, [wave, reduced]);
+  return <View style={styles.dotShell}>
+    {!reduced ? <Animated.View style={[styles.wave, { backgroundColor: color,
+      opacity: wave.interpolate({ inputRange: [0, 1], outputRange: [.55, 0] }),
+      transform: [{ scale: wave.interpolate({ inputRange: [0, 1], outputRange: [.75, 2.15] }) }],
+    }]} /> : null}
+    <View style={[styles.dot, { backgroundColor: color }]} />
+  </View>;
+}
+
+const shortInstruction: Record<number, string> = {
+  [path.road]: 'Tout droit',
+  [path.sidewalk]: 'Suis le trottoir',
+  [path.pedestrian]: 'Suis le chemin piéton',
+  [path.greenway]: 'Suis la voie verte',
+  [path.crossing]: 'Passage piéton',
+  [path.signals]: 'Traversée à feux',
+  [path.island]: 'Traversée avec îlot',
+  [path.stairs]: 'Escaliers',
+  [path.marked]: 'Passage piéton marqué',
+};
+
+type ModeProps = { pair?: LocationPair; reduced: boolean; recenter: number };
+
+function WalkingMode({ leg, pair, reduced, recenter, platformNext }: ModeProps & { leg: Walk; platformNext: boolean }) {
+  const d = useTransit();
+  const c = useColors();
+  const { session, setWalkInstruction, goTo } = useFollow();
+  const timetable = session?.timetable ?? d.network;
+  const wheelchair = !!session?.journey.wheelchair;
+  const [details, setDetails] = useState(false);
+  const { value: transfer, failed } = useQuery(() => {
+    if (leg.parts || !leg.fromStop || !leg.toStop || !timetable || !d.walking) return;
+    return transferFootsteps(timetable.reader, d.walking, leg.fromStop, leg.toStop, wheelchair).then((value) => value ?? null);
+  }, [timetable, d.walking, leg, wheelchair]);
+  const { value: targetStop } = useQuery(() => timetable && !leg.trace?.length && leg.toStop
+    ? getStop(timetable.reader, leg.toStop) : undefined, [timetable, leg.toStop, leg.trace?.length]);
+  const parts = leg.parts ?? transfer?.parts ?? noParts;
+  const trace = leg.trace ?? transfer?.trace ?? [];
+  const steps = useMemo(() => walkingInstructions(parts), [parts]);
+  const active = Math.min(session?.walkInstruction ?? 0, Math.max(0, steps.length - 1));
+  const step = steps[active];
+  const target = trace.at(-1) ?? targetStop;
+  const now = Math.max(d.now, nowSeconds());
+  const position = reliableFix(pair?.current, now) ? pair?.current : undefined;
+  const positionCloseToStep = position && step && meters(position, step.start) < 550 ? position : undefined;
+
+  useEffect(() => {
+    if (!session || !target || !pair) return;
+    if (reachedOnFoot(pair, target, now)) {
+      goTo(session.index + 1);
+    } else if (position) {
+      const next = walkingAdvance(steps, active, position);
+      if (next !== active) setWalkInstruction(next);
+    }
+  }, [session, target, pair, now, position, steps, active, goTo, setWalkInstruction]);
+
+  const distance = step ? positionCloseToStep ? meters(positionCloseToStep, step.point) : step.meters : leg.meters;
+  const cue = step?.turn ? step.title : step ? shortInstruction[step.kind] ?? step.title : `Vers ${leg.to}`;
+  const frame = step ? walkingFrame(step, positionCloseToStep) : undefined;
+  const noPath = !leg.parts && (failed || transfer === null);
   return <>
-    <Hero stage="walk" label="À pied" title={current?.title ?? `Rejoindre ${leg.to}`}
-      detail={current ? `${Math.round(current.meters)} m · vers ${leg.to}` : `${leg.meters} m · vers ${leg.to}`}>
-      {kindLabel ? <Type kind="small" style={{ color: c.popInk }}>{kindLabel}</Type> : null}
-      {wheelchair ? <View style={styles.tags}><Accessibility size={16} color={c.popInk} />
-        <Type kind="small" style={{ color: c.popInk }}>Mode fauteuil</Type></View> : null}
-    </Hero>
-    {unknown ? <Warning text="L’accessibilité de certaines portions reste à vérifier sur place." /> : null}
-    {trace.length ? <TransitMap center={current?.start ?? trace[0]} zoom={16} height={245}
-      routes={[{ id: 'walk', path: trace, color: c.primary }]} position={point} /> : null}
-    <View style={styles.tags}>
-      <IconButton title={tracking ? 'Arrêter le suivi de position' : 'Suivre ma position à pied'} icon={LocateFixed} selected={tracking}
-        onPress={() => tracking ? setTracking(false) : void d.locate((position) => {
-          setPoint(position);
-          setTracking(true);
-        })} />
-      <Type kind="small" muted>{tracking ? 'Suivi de position actif' : 'Position à la demande'}</Type>
+    <TransitMap fill center={trace[0] ?? target ?? angers} zoom={16} frame={frame} recenter={recenter} reducedMotion={reduced}
+      position={position} routes={[
+        { id: 'walk', path: trace, color: c.primary, width: 7, opacity: .73 },
+        { id: 'walk-next', path: step?.trace ?? [], color: c.primary, width: 11 },
+      ]} />
+    <View style={[styles.walkSheet, { backgroundColor: c.lavender }]}>
+      <View style={styles.center}>
+        <Type kind="title" style={[styles.largeNumber, { color: c.popInk }]}>{`${Math.round(distance)} m`}</Type>
+        <Type kind="heading" style={[styles.centerText, { color: c.popInk }]}>{cue}</Type>
+        {wheelchair && (!step || step.access !== 1)
+          ? <Type kind="small" style={[styles.centerText, { color: c.popInk }]}>Accessibilité à vérifier</Type> : null}
+        {noPath ? <Type kind="small" style={{ color: c.popInk }}>Guidage détaillé indisponible</Type> : null}
+      </View>
+      <View style={styles.actionRow}>
+        {steps.length ? <IconButton title={details ? 'Masquer les indications' : 'Voir les indications'} icon={List} selected={details} onPress={() => setDetails(!details)} /> : null}
+        <View style={styles.grow}>
+          <Button title={platformNext ? 'Je suis arrivé' : 'Marche terminée'} icon={ArrowRight} trailing primary onPress={() => session && goTo(session.index + 1)} />
+        </View>
+      </View>
+      {details && steps.length ? <ScrollView style={styles.instructions} showsVerticalScrollIndicator={false}>
+        {steps.map((item, index) => <Button key={index} icon={index === active ? LocateFixed : Footprints}
+          title={`${Math.round(item.meters)} m · ${item.title}`} primary={index === active} onPress={() => setWalkInstruction(index)} />)}
+      </ScrollView> : null}
     </View>
-    {d.positionState === 'denied' || d.positionState === 'error'
-      ? <Warning text="Position indisponible. Tu peux avancer manuellement dans les étapes." /> : null}
-    {steps.length ? <Section title="Les indications à pied">
-      <Card>{steps.map((step, index) => {
-        const icon = step.kind === path.greenway ? Trees : step.kind >= path.crossing && step.kind !== path.stairs
-          ? TrafficCone : step.turn === 'left' ? ArrowLeft : step.turn === 'right' ? ArrowRight : Footprints;
-        const access = wheelchair ? step.access === 1 ? 'Accessibilité renseignée' : 'Accessibilité à vérifier' : undefined;
-        return <Row key={index} icon={icon} divider={index > 0}
-          title={step.title}
-          subtitle={[`${Math.round(step.meters)} m`, step.turn ? walkingLabels[step.kind] : undefined, access].filter(Boolean).join(' · ')}
-          onPress={() => follow.setWalkInstruction(index)}
-          trailing={index === active ? <Chip tone="live">En cours</Chip> : index < active ? <Check size={17} color={c.primary} /> : undefined}
-        />;
-      })}</Card>
-      {active < steps.length - 1 ? <Button title="Indication suivante" icon={ArrowDown} onPress={() => follow.setWalkInstruction(active + 1)} /> : null}
-    </Section> : failed || transfer === null ? <Warning text="Les détails de cette portion ne sont pas disponibles." /> : !leg.parts && !transfer
-      ? <Loading label="Chargement des indications piétonnes" /> : <Empty title="Continue jusqu’à ta destination" />}
   </>;
 }
 
-function departureCountdown(seconds: number) {
+function countdown(seconds: number) {
   if (seconds < 0) return 'Horaire dépassé';
-  const rest = seconds % 60;
-  return `${Math.floor(seconds / 60)}:${String(rest).padStart(2, '0')}`;
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function PlatformMode({ ride, departure, wheelchair }: { ride: Ride; departure: Prediction; wheelchair: boolean }) {
+function PlatformMode({ ride, pair, reduced, recenter }: ModeProps & { ride: Ride }) {
   const d = useTransit();
+  const c = useColors();
+  const { session, goTo, confirmPlatform } = useFollow();
+  const timetable = session?.timetable ?? d.network;
   const [tick, setTick] = useState(nowSeconds);
+  const [showPlan, setShowPlan] = useState(false);
   const line = d.lineById.get(ride.route);
-  const { value: stop } = useQuery(() => d.network && getStop(d.network.reader, ride.boardStop), [d.network, ride.boardStop]);
+  const { value: station } = useQuery(() => {
+    if (!timetable) return;
+    return (async () => {
+      const selected = await getStop(timetable.reader, ride.boardStop);
+      if (!selected) return null;
+      const bays = await platforms(timetable.reader, selected);
+      const routes = await platformServices(timetable.reader, bays.map((bay) => bay.id));
+      return { selected, bays, routes };
+    })();
+  }, [timetable, ride.boardStop]);
+  const now = Math.max(d.now, nowSeconds());
+  const predicted = predictions(d.live.trip, now)(ride.tripId, ride.date, ride.boardSeq, ride.boardStop, ride.scheduledDeparture, 'departure');
+  const ready = !!session?.platformReady;
   const { value: other } = useQuery(() => {
-    const network = d.network;
-    if (!network || departure.skipped) return;
-    const target = Math.max(d.now, departure.time);
+    if (!ready || !timetable || predicted.skipped) return;
+    const target = Math.max(d.now, predicted.time);
     const start = Math.max(d.now, target - 120);
-    return departures(network.reader, network.info, [ride.boardStop], start, d.live.trip, undefined, (target + 125 - start) / 3600, 50, d.now)
+    return departures(timetable.reader, timetable.info, [ride.boardStop], start, d.live.trip, undefined, (target + 125 - start) / 3600, 50, d.now)
       .then((list) => sharedPlatformDeparture(list, ride.route, ride.boardStop, target) ?? null);
-  }, [d.network, d.now, d.live.trip, ride.boardStop, ride.route, departure.time, departure.skipped]);
+  }, [timetable, ready, d.now, d.live.trip, predicted.time, predicted.skipped, ride.boardStop, ride.route]);
+
   useEffect(() => {
     const interval = setInterval(() => setTick(nowSeconds()), 1000);
     return () => clearInterval(interval);
   }, []);
-  const elapsed = Math.floor(departure.time - tick);
-  return <>
-    <Hero stage="platform" label="Sur le quai" title={departure.skipped ? 'Départ indisponible' : departureCountdown(elapsed)}
-      live={departure.live && !departure.skipped} detail={departure.skipped ? 'Ce départ ne dessert plus ton quai.'
-        : `${departure.live ? 'Temps réel' : 'Horaire théorique'} · ${clock(departure.time)}`}>
-      <View style={styles.tags}>
-        <Badge line={line} fallback={ride.route} />
-        <Type style={styles.direction}>{`Vers ${ride.headsign || ride.to}`}</Type>
-      </View>
-    </Hero>
-    <Section title="Ton quai">
-      <Card><Row icon={MapPin} title={stop?.name ?? ride.from} subtitle={stop?.code ? `Code quai ${stop.code}` : `Direction ${ride.headsign || ride.to}`} /></Card>
-      {wheelchair ? <Chip tone={ride.boardAccess === 1 ? 'live' : 'alert'}>{ride.boardAccess === 1 ? 'Quai signalé accessible' : 'Accessibilité du quai à vérifier'}</Chip> : null}
-    </Section>
-    {other ? <Section title="Attention, une autre ligne passe">
-      <Card><Row leading={<Badge line={d.lineById.get(other.route)} fallback={other.route} />}
-        title={other.headsign ? `Vers ${other.headsign}` : 'Autre départ au même quai'}
-        subtitle={`Même quai · ${clock(other.time)} · ${other.live ? 'Temps réel' : 'Théorique'}`} /></Card>
-      <Warning text={`Vérifie le numéro ${line?.name ?? ride.route} et le terminus avant de monter.`} />
-    </Section> : null}
-    {stop ? <TransitMap center={stop} height={216} zoom={17} stops={[stop]} /> : null}
-  </>;
-}
 
-function TransportMode({ ride, wheelchair }: { ride: Ride; wheelchair: boolean }) {
-  const d = useTransit();
-  const c = useColors();
-  const follow = useFollow();
-  const line = d.lineById.get(ride.route);
-  const lineColor = lineColors(line?.color);
-  const { value: visits, failed } = useQuery(() => d.network && rideVisits(
-    d.network.reader, ride.tripId, ride.boardSeq, ride.alightSeq, ride.epoch, ride.date, d.now, d.live.trip,
-  ), [d.network, ride, d.now, d.live.trip]);
-  const progress = ridingPosition(ride, visits ?? [], d.now, d.live.vehicle);
-  const manual = follow.session?.rideOverride;
-  const index = Math.min(Math.max(0, (visits?.length ?? 1) - 1), manual ?? progress.index);
-  const current = visits?.[index];
-  const shown = stopWindow(visits ?? [], index);
-  const remaining = Math.max(0, (visits?.length ?? 1) - index - 1);
-  const approaching = manual === undefined && progress.approaching;
-  const next = visits?.[index + 1];
-  const exitSkipped = !!visits?.at(-1)?.skipped;
-  return <>
-    <Hero stage="ride" label={line?.mode === 0 ? 'Dans le tram' : 'Dans le bus'}
-      title={current?.name ?? ride.from}
-      detail={manual !== undefined ? 'Arrêt sélectionné manuellement' : progress.live ? approaching && next ? `En approche de ${next.name}` : 'Position du véhicule en direct' : 'Progression estimée selon les horaires'}
-      live={manual === undefined && progress.live}>
-      <View style={styles.tags}><Badge line={line} fallback={ride.route} /><Type style={styles.direction}>{`Vers ${ride.headsign || ride.to}`}</Type></View>
-    </Hero>
-    <View style={[styles.exit, { backgroundColor: remaining <= 1 ? c.lime : c.lavender }]}>
-      <MapPin size={22} color={c.popInk} />
-      <View style={styles.grow}><Type kind="caption" style={{ color: c.popInk }}>{exitSkipped ? 'Arrêt de descente non desservi' : 'Descendre à'}</Type>
-        <Type kind="heading" style={{ color: c.popInk }}>{ride.to}</Type>
-        {current && !exitSkipped ? <Type kind="small" style={{ color: c.popInk }}>
-          {remaining === 0 ? 'Arrêt de descente atteint selon le suivi' : `Dans ${remaining} arrêt${remaining > 1 ? 's' : ''}`}
-        </Type> : null}
+  useEffect(() => {
+    if (!session || !station || predicted.skipped) return;
+    if (!ready && atSelectedPlatform(pair, station.selected, station.bays.filter((bay) => bay.id !== station.selected.id), now)) {
+      confirmPlatform(true);
+    } else if (ready && ridingConfirmed(pair, ride, station.selected, d.live.vehicle, now)) {
+      goTo(session.index + 1);
+    }
+  }, [session, station, predicted.skipped, ready, pair, now, ride, d.live.vehicle, confirmPlatform, goTo]);
+
+  if (!ready || showPlan) {
+    const markers = station?.bays.map((bay) => ({
+      ...bay, label: bay.code || bay.id, selected: bay.id === station.selected.id,
+    }));
+    const span = station ? Math.max(0, ...station.bays.map((bay) => meters(station.selected, bay))) : 0;
+    const frame = station ? {
+      center: station.selected, zoom: span > 130 ? 16.5 : span > 64 ? 17.25 : span > 32 ? 18 : 18.5,
+    } : undefined;
+    return <>
+      <View style={[styles.planHeader, { backgroundColor: c.coral }]}>
+        <Type kind="heading" style={[styles.centerText, { color: c.popInk }]}>{station?.selected.name ?? ride.from}</Type>
+        <View style={styles.inline}><Badge line={line} fallback={ride.route} />
+          <Type kind="small" style={[styles.centerText, { color: c.popInk }]}>{`Vers ${ride.headsign || ride.to}`}</Type>
+        </View>
+      </View>
+      <TransitMap fill center={station?.selected ?? angers} frame={frame} zoom={18} recenter={recenter} reducedMotion={reduced}
+        markers={markers} stops={station?.bays} position={reliableFix(pair?.current, now) ? pair?.current : undefined} />
+      <View style={[styles.bays, { backgroundColor: c.surface }]}>
+        {!station ? <Type kind="small" muted>{station === null ? 'Plan indisponible' : 'Chargement des quais'}</Type> : <ScrollView
+          style={styles.bayList} contentContainerStyle={styles.bayRows} showsVerticalScrollIndicator={false}>
+          {[...station.bays].sort((a, b) => Number(b.id === ride.boardStop) - Number(a.id === ride.boardStop)).map((bay) => {
+            const selected = bay.id === ride.boardStop;
+            const routes = [...new Set([
+              ...(selected ? [ride.route] : []),
+              ...station.routes.filter((item) => item.stop === bay.id).map((item) => item.route),
+            ])];
+            return <View key={bay.id} style={[styles.bay, { backgroundColor: selected ? c.lime : c.sunken }]}>
+              <Type kind="small" style={[styles.bayLabel, selected && { color: c.popInk, fontWeight: '800' }]}>
+                {`Quai ${bay.code || bay.id}`}
+              </Type>
+              <View style={styles.bayRoutes}>
+                {!!routes.length ? routes.map((id) => {
+                  const route = d.lineById.get(id);
+                  const color = lineColors(route?.color);
+                  return <View key={id} style={[styles.miniBadge, { backgroundColor: color.backgroundColor }]}>
+                    <Type kind="caption" style={{ color: color.color }}>{route?.name ?? id}</Type>
+                  </View>;
+                }) : <Type kind="small" muted>Lignes non renseignées</Type>}
+              </View>
+              {selected ? <MapPin size={17} color={c.popInk} /> : null}
+            </View>;
+          })}
+        </ScrollView>}
+        <Button primary icon={Check} trailing title={ready ? 'Retour au départ' : 'Je suis au bon quai'} onPress={() => {
+          confirmPlatform(true);
+          setShowPlan(false);
+        }} />
+      </View>
+    </>;
+  }
+  return <View style={styles.waiting}>
+    <View style={styles.waitMain}>
+      <Type kind="small" muted>{`Quai ${station?.selected.code || ride.boardStop}`}</Type>
+      <View style={[styles.timer, { backgroundColor: c.coral }]}>
+        <Type kind="title" accessibilityRole="header" style={[styles.timerText, { color: c.popInk }]}>
+          {predicted.skipped ? 'Départ indisponible' : countdown(Math.floor(predicted.time - tick))}
+        </Type>
+        {!predicted.skipped ? <View style={styles.inline}>
+          {predicted.live ? <LiveDot color={c.popInk} reduced={reduced} /> : null}
+          <Type kind="small" style={{ color: c.popInk }}>{`${predicted.live ? 'Temps réel' : 'Théorique'} · ${clock(predicted.time)}`}</Type>
+        </View> : null}
+      </View>
+      <View style={styles.inline}><Badge line={line} fallback={ride.route} />
+        <Type kind="heading" style={styles.waitDirection}>{ride.headsign || ride.to}</Type>
+      </View>
+      {other ? <View style={[styles.other, { backgroundColor: c.alertBg }]}>
+        <Badge line={d.lineById.get(other.route)} fallback={other.route} />
+        <View style={styles.grow}><Type kind="small" style={{ color: c.alert }}>Autre ligne au même quai</Type>
+          <Type style={{ color: c.alert }}>{clock(other.time)} · {other.live ? 'Direct' : 'Prévu'}</Type>
+        </View>
+      </View> : null}
+    </View>
+    <View style={styles.actionRow}>
+      <IconButton title="Revoir le plan des quais" icon={MapIcon} onPress={() => setShowPlan(true)} />
+      <View style={styles.grow}>{predicted.skipped
+        ? <Button title="Chercher un autre départ" icon={ArrowRight} trailing primary onPress={() => router.dismissTo('/journey')} />
+        : <Button title="Je suis à bord" icon={ArrowRight} trailing primary onPress={() => session && goTo(session.index + 1)} />}
       </View>
     </View>
-    {exitSkipped ? <Warning text="L’arrêt prévu est annoncé non desservi. Vérifie les indications à bord." /> : null}
-    {wheelchair && (ride.vehicleAccess !== 1 || ride.alightAccess !== 1)
-      ? <Warning text="L’accessibilité du véhicule ou du quai de descente reste à vérifier." /> : null}
-    {failed ? <Warning text="Les arrêts du trajet sont indisponibles pour le moment." /> : !visits ? <Loading label="Chargement des arrêts du trajet" /> : null}
-    {shown.length ? <Section title="Les arrêts devant toi">
-      <Card><View style={styles.timeline}>
-        {shown.map((visit, offset) => {
-          const exit = visit.seq === ride.alightSeq;
-          return <View key={visit.seq} style={[styles.visit, exit && { backgroundColor: c.lime }]}>
-            <View style={styles.rail}>
-              {offset > 0 ? <View style={[styles.railLine, styles.railAbove, { backgroundColor: lineColor.backgroundColor }]} /> : null}
-              {offset < shown.length - 1 ? <View style={[styles.railLine, styles.railBelow, { backgroundColor: lineColor.backgroundColor }]} /> : null}
-              {offset === 0 && progress.live && manual === undefined ? <LiveDot color={lineColor.backgroundColor} />
-                : <View style={[styles.railDot, { borderColor: lineColor.backgroundColor, backgroundColor: exit ? c.popInk : offset === 0 ? lineColor.backgroundColor : c.surface }]} />}
-            </View>
-            <View style={styles.grow}><Type style={exit ? { color: c.popInk } : undefined}>{visit.name}</Type>
-              {offset === 0 || exit || visit.skipped ? <Type kind="caption" muted={!exit} style={exit ? { color: c.popInk } : undefined}>
-                {visit.skipped ? 'Non desservi' : exit ? 'Descendre ici' : 'Arrêt actuel'}
-              </Type> : null}
-            </View>
-            {!visit.skipped ? <Type kind="small" muted={!exit} style={exit ? { color: c.popInk } : undefined}>{clock(visit.arrival)}</Type> : null}
-          </View>;
-        })}
-      </View></Card>
-      <View style={styles.tags}>
-        {remaining ? <Chip onPress={() => follow.setRideOverride(index + 1)}>Avancer d’un arrêt</Chip> : null}
-        {manual !== undefined && manual > 0 ? <Chip onPress={() => follow.setRideOverride(index - 1)}>Arrêt précédent</Chip> : null}
-        {manual !== undefined ? <Chip onPress={() => follow.setRideOverride(undefined)}>Revenir au suivi automatique</Chip> : null}
+  </View>;
+}
+
+function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
+  const d = useTransit();
+  const c = useColors();
+  const { session, setRideOverride, goTo } = useFollow();
+  const timetable = session?.timetable ?? d.network;
+  const line = d.lineById.get(ride.route);
+  const tint = lineColors(line?.color).backgroundColor;
+  const now = Math.max(d.now, nowSeconds());
+  const { value: visits, failed } = useQuery(() => timetable && rideVisits(
+    timetable.reader, ride.tripId, ride.boardSeq, ride.alightSeq, ride.epoch, ride.date, d.now, d.live.trip,
+  ), [timetable, ride, d.now, d.live.trip]);
+  const progress = ridingPosition(ride, visits ?? [], now, d.live.vehicle);
+  const manual = session?.rideOverride;
+  const index = Math.min(Math.max(0, (visits?.length ?? 1) - 1), manual ?? progress.index);
+  const remaining = Math.max(0, (visits?.length ?? 1) - index - 1);
+  const exit = visits?.at(-1);
+
+  useEffect(() => {
+    if (session && exit && descentConfirmed(pair, ride, exit, d.live.vehicle, now)) goTo(session.index + 1);
+  }, [session, exit, pair, ride, d.live.vehicle, now, goTo]);
+
+  return <>
+    <View style={[styles.rideHead, { backgroundColor: c.lime }]}>
+      <Badge line={line} fallback={ride.route} />
+      <View style={styles.grow}><Type kind="heading" style={[styles.centerText, { color: c.popInk }]}>{ride.headsign || ride.to}</Type>
+        <View style={styles.inline}>
+          {progress.live && manual === undefined ? <LiveDot color={c.popInk} reduced={reduced} /> : null}
+          <Type kind="caption" style={{ color: c.popInk }}>{manual !== undefined ? 'Manuel' : progress.live ? 'Direct' : 'Estimé'}</Type>
+        </View>
       </View>
-    </Section> : null}
+      {manual === undefined ? <IconButton title="Indiquer l’arrêt suivant" icon={ArrowDown}
+        onPress={() => remaining > 0 && setRideOverride(index + 1)} />
+        : <IconButton title="Revenir au suivi automatique" icon={LocateFixed} onPress={() => setRideOverride(undefined)} />}
+    </View>
+    {exit?.skipped ? <Warning text="L’arrêt de descente est annoncé non desservi." /> : null}
+    <ScrollView style={styles.grow} contentContainerStyle={styles.timeline}>
+      {visits?.length ? stopWindow(visits, index).map((visit, offset, shown) => {
+        const destination = visit.seq === ride.alightSeq;
+        const current = offset === 0;
+        return <View key={visit.seq} style={[styles.visit, destination && { backgroundColor: c.lavender }]}>
+          <View style={styles.rail}>
+            {offset > 0 ? <View style={[styles.railLine, styles.railAbove, { backgroundColor: tint }]} /> : null}
+            {offset < shown.length - 1 ? <View style={[styles.railLine, styles.railBelow, { backgroundColor: tint }]} /> : null}
+            {current && progress.live && manual === undefined ? <LiveDot color={tint} reduced={reduced} />
+              : <View style={[styles.railDot, { borderColor: tint, backgroundColor: destination ? c.popInk : current ? tint : c.surface }]} />}
+          </View>
+          <View style={styles.grow}>
+            <Type kind={current ? 'heading' : 'body'} style={destination ? { color: c.popInk } : undefined}>{visit.name}</Type>
+            {destination || current || visit.skipped ? <Type kind="caption" muted={!destination} style={destination ? { color: c.popInk } : undefined}>
+              {visit.skipped ? 'Non desservi' : destination ? 'Descendre ici' : 'Arrêt actuel'}
+            </Type> : null}
+          </View>
+          {!visit.skipped ? <Type kind="small" muted={!destination} style={destination ? { color: c.popInk } : undefined}>{clock(visit.arrival)}</Type> : null}
+        </View>;
+      }) : failed || visits ? <Warning text="La liste des arrêts est indisponible." /> : <Loading label="Chargement des arrêts" />}
+    </ScrollView>
+    <View style={[styles.rideExit, { backgroundColor: c.lavender }]}>
+      <MapPin size={21} color={c.popInk} />
+      <View style={styles.grow}><Type kind="body" style={{ color: c.popInk }}>{ride.to}</Type>
+        {!!remaining && !exit?.skipped ? <Type kind="caption" style={{ color: c.popInk }}>
+          {`Descendre dans ${remaining} arrêt${remaining > 1 ? 's' : ''}`}
+        </Type> : null}
+      </View>
+      <IconButton title="Je suis descendu" onPress={() => session && goTo(session.index + 1)} icon={Check} />
+    </View>
   </>;
 }
 
 export function FollowScreen() {
-  const d = useTransit();
+  const c = useColors();
   const follow = useFollow();
   const { session } = follow;
   const stages = session ? stagesFor(session.journey) : [];
-  const current = session ? stages[session.index] : undefined;
-  if (!session) return <Screen details>
-    <PageTitle title="Suivi de trajet" back />
-    <Empty title="Aucun trajet en cours" action="Choisir un itinéraire" onPress={() => router.replace('/journey')} />
-  </Screen>;
-  if (!current) return <Screen details>
-    <PageTitle title="Arrivée" back />
-    <Hero stage="walk" label="Trajet terminé" title="Bien arrivé !" />
-    <Button title="Terminer le suivi" icon={Check} primary onPress={() => { follow.clear(); router.dismissTo('/'); }} />
-  </Screen>;
+  const stage = session ? stages[session.index] : undefined;
+  const { pair, unavailable } = useJourneyLocation(!!stage);
+  const reduced = useReducedMotion();
+  const [recenter, setRecenter] = useState(0);
+  const Icon = stage ? stageIcons[stage.kind] : Check;
+  const color = stage?.kind === 'walk' ? c.lavender : stage?.kind === 'platform' ? c.coral : c.lime;
+  const mode = { pair, reduced, recenter };
 
-  const departure = current.kind === 'platform'
-    ? predictions(d.live.trip, d.now)(current.leg.tripId, current.leg.date, current.leg.boardSeq, current.leg.boardStop, current.leg.scheduledDeparture, 'departure')
-    : null;
-  const nextName = current.kind === 'walk' ? stages[session.index + 1]?.kind === 'platform' ? 'Je suis au quai' : 'J’ai terminé la marche'
-    : current.kind === 'platform' ? 'Je suis à bord' : 'Je suis descendu';
-  const footer = <View style={styles.footer}>
-    {session.index > 0 ? <IconButton title="Revenir à l’étape précédente" icon={ArrowLeft} onPress={() => follow.goTo(session.index - 1)} /> : null}
-    <View style={styles.grow}>
-      {departure?.skipped ? <Button title="Chercher un autre départ" icon={ArrowRight} primary onPress={() => router.dismissTo('/journey')} />
-        : <Button title={nextName} icon={ArrowRight} primary trailing onPress={() => follow.goTo(session.index + 1)} />}
+  return <SafeAreaView style={[styles.screen, { backgroundColor: c.bg }]}>
+    <View style={styles.header}>
+      <IconButton title="Revenir" icon={ArrowLeft} onPress={() => {
+        if (session && session.index > 0 && stage) follow.goTo(session.index - 1);
+        else if (router.canGoBack()) router.back();
+        else router.replace('/');
+      }} />
+      <View style={[styles.mode, { backgroundColor: color }]}>
+        <Icon size={18} color={c.popInk} />
+        <Type kind="body" style={{ color: c.popInk }}>{stage ? headings[stage.kind] : session ? 'Arrivée' : 'Suivi'}</Type>
+        {stage && session ? <Type kind="caption" style={{ color: c.popInk }}>{session.index + 1}/{stages.length}</Type> : null}
+      </View>
+      {stage ? <IconButton title={unavailable ? 'Activer la localisation dans les réglages' : 'Recentrer la vue'}
+        icon={LocateFixed} onPress={() => unavailable ? void Linking.openSettings() : setRecenter(recenter + 1)} />
+        : <View style={styles.headerSpace} />}
     </View>
-  </View>;
-  return <Screen details footer={footer}>
-    <PageTitle title="Suivi de trajet" subtitle={`Étape ${session.index + 1} sur ${stages.length}`} back />
-    <View style={styles.tags} accessibilityLabel={`Mode ${headings[current.kind].toLowerCase()}`}>
-      {(Object.keys(headings) as Stage['kind'][]).map((kind) =>
-        <Chip key={kind} pressed={kind === current.kind}>{headings[kind]}</Chip>)}
-    </View>
-    <AnimatedStage identity={session.index}>
-      {current.kind === 'walk'
-        ? <WalkingMode key={session.index} leg={current.leg} wheelchair={!!session.journey.wheelchair} />
-        : current.kind === 'platform'
-          ? <PlatformMode key={session.index} ride={current.leg} departure={departure!} wheelchair={!!session.journey.wheelchair} />
-          : <TransportMode key={session.index} ride={current.leg} wheelchair={!!session.journey.wheelchair} />}
-    </AnimatedStage>
-  </Screen>;
+    {!stage ? <View style={styles.finish}>
+      <Type kind="title" style={styles.centerText}>{session ? 'Bien arrivé !' : 'Aucun trajet en cours'}</Type>
+      <Button primary icon={session ? Check : ArrowRight} title={session ? 'Terminer le suivi' : 'Choisir un itinéraire'}
+        onPress={() => { follow.clear(); router.dismissTo(session ? '/' : '/journey'); }} />
+    </View> : <StageTransition identity={session!.index} reduced={reduced}>
+      {stage.kind === 'walk' ? <WalkingMode key={session!.index} leg={stage.leg}
+        platformNext={stages[session!.index + 1]?.kind === 'platform'} {...mode} />
+        : stage.kind === 'platform' ? <PlatformMode key={session!.index} ride={stage.leg} {...mode} />
+          : <TransportMode key={session!.index} ride={stage.leg} {...mode} />}
+    </StageTransition>}
+  </SafeAreaView>;
 }
 
 const styles = StyleSheet.create({
-  stage: { gap: 18 },
-  hero: { borderRadius: 28, padding: 18, gap: 11, overflow: 'hidden' },
-  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-  heroTitle: { fontSize: 41, letterSpacing: -1.6, fontVariant: ['tabular-nums'] },
-  heroIcon: { width: 53, height: 53, borderRadius: 18, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '9deg' }] },
-  ring: { position: 'absolute', width: 240, height: 240, borderRadius: 120, borderWidth: 18, right: -112, bottom: -132, opacity: .09 },
-  rail: { width: 22, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
-  railLine: { position: 'absolute', width: 3 },
-  railAbove: { top: -8, bottom: '50%' },
-  railBelow: { top: '50%', bottom: -8 },
-  railDot: { width: 13, height: 13, borderRadius: 7, borderWidth: 3 },
-  dotShell: { width: 22, height: 22, justifyContent: 'center', alignItems: 'center' },
-  dotWave: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
-  dot: { width: 12, height: 12, borderRadius: 6 },
-  timeline: { paddingVertical: 5, paddingHorizontal: 8 },
-  visit: { minHeight: 55, borderRadius: 15, paddingHorizontal: 7, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 9 },
-  direction: { flex: 1, color: '#28153A' },
-  exit: { borderRadius: 21, paddingHorizontal: 13, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 9 },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  screen: { flex: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 15, paddingVertical: 8, gap: 8 },
+  headerSpace: { width: 44 },
+  mode: { flexDirection: 'row', alignItems: 'center', borderRadius: 24, paddingHorizontal: 14, paddingVertical: 8, gap: 7 },
   grow: { flex: 1, minWidth: 0 },
+  center: { alignItems: 'center', gap: 3 },
+  centerText: { textAlign: 'center' },
+  walkSheet: { marginHorizontal: 12, marginTop: 9, padding: 14, borderRadius: 25, gap: 12 },
+  largeNumber: { fontSize: 45, letterSpacing: -1.7, fontVariant: ['tabular-nums'] },
+  instructions: { maxHeight: 150 },
+  actionRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  inline: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  planHeader: { alignItems: 'center', gap: 6, marginHorizontal: 13, marginBottom: 8, padding: 11, borderRadius: 20 },
+  bays: { padding: 11, marginHorizontal: 12, marginTop: 8, borderRadius: 20, gap: 8 },
+  bayList: { maxHeight: 190 },
+  bayRows: { gap: 6 },
+  bay: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 9, paddingVertical: 6, borderRadius: 11, gap: 7 },
+  bayLabel: { minWidth: 64 },
+  bayRoutes: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 4, minWidth: 0 },
+  miniBadge: { paddingHorizontal: 6, paddingVertical: 2, minWidth: 22, alignItems: 'center', borderRadius: 6 },
+  waiting: { flex: 1, justifyContent: 'space-between', padding: 16 },
+  waitMain: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
+  timer: { width: '100%', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 23, borderRadius: 30, gap: 9 },
+  timerText: { fontSize: 61, textAlign: 'center', fontVariant: ['tabular-nums'], letterSpacing: -3 },
+  waitDirection: { textAlign: 'center', flexShrink: 1 },
+  other: { flexDirection: 'row', alignItems: 'center', gap: 10, width: '100%', padding: 11, borderRadius: 17 },
+  dotShell: { width: 20, height: 20, justifyContent: 'center', alignItems: 'center' },
+  wave: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
+  dot: { width: 11, height: 11, borderRadius: 6 },
+  rideHead: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 12, padding: 10, borderRadius: 20, gap: 8 },
+  timeline: { paddingHorizontal: 13, paddingTop: 7, paddingBottom: 7 },
+  visit: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 7, paddingVertical: 9, borderRadius: 14, gap: 9 },
+  rail: { width: 25, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  railLine: { position: 'absolute', width: 4 },
+  railAbove: { top: -9, bottom: '50%' },
+  railBelow: { top: '50%', bottom: -9 },
+  railDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 3 },
+  rideExit: { flexDirection: 'row', alignItems: 'center', padding: 10, marginHorizontal: 12, borderRadius: 19, gap: 10 },
+  finish: { flex: 1, justifyContent: 'center', padding: 20, gap: 18 },
 });

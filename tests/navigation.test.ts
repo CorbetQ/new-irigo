@@ -71,3 +71,54 @@ test('à bord, la position du véhicule distingue arrêt et approche, avec une f
   assert.deepEqual(ridingPosition(ride, visits, now, feed), { index: 5, live: true, approaching: true });
   assert.deepEqual(ridingPosition(ride, visits, now + 91, feed), { index: 6, live: false, approaching: false });
 });
+
+test('le zoom piéton se resserre autour de la prochaine indication', async () => {
+  const { walkingFrame } = await import('../src/data/navigation');
+  const step = { start: { lat: 47.47, lon: -.55 }, point: { lat: 47.475, lon: -.55 } };
+  const far = walkingFrame(step);
+  const close = walkingFrame(step, { lat: 47.4749, lon: -.55 });
+  assert.ok(close.zoom > far.zoom);
+  assert.equal(close.center.lon, -.55);
+});
+
+test('la détection du quai attend deux positions et refuse une position ambiguë entre les côtés', async () => {
+  const { atSelectedPlatform, reachedOnFoot } = await import('../src/data/navigation');
+  const platform = { lat: 47.47, lon: -.550 };
+  const opposite = { lat: 47.4702, lon: -.550 };
+  const latest = { lat: 47.47002, lon: -.55, accuracy: 9, epoch: 1000 };
+  const previous = { lat: 47.47003, lon: -.55, accuracy: 9, epoch: 996 };
+  assert.equal(reachedOnFoot({ current: latest, previous }, platform, 1000), true);
+  assert.equal(atSelectedPlatform({ current: latest }, platform, [opposite], 1000), false);
+  assert.equal(atSelectedPlatform({ current: latest, previous }, platform, [opposite], 1000), true);
+  assert.equal(atSelectedPlatform({ current: { ...latest, lat: 47.47010 }, previous }, platform, [opposite], 1000), false);
+  assert.equal(atSelectedPlatform({ current: { ...latest, accuracy: 28 }, previous }, platform, [opposite], 1000), false);
+});
+
+test('le mode transport ne s’active pas avec un compte à rebours seul ou une autre course', async () => {
+  const { ridingConfirmed } = await import('../src/data/navigation');
+  const platform = { lat: 47.47, lon: -.550 };
+  const current = { lat: 47.47062, lon: -.55, accuracy: 8, epoch: 1050 };
+  const previous = { lat: 47.47031, lon: -.55, accuracy: 8, epoch: 1046 };
+  const feed: Feed = { header: { timestamp: 1049 }, receivedAt: 1049, entity: [
+    { id: 'vehicle', vehicle: { trip: { tripId: 'trip-C', startDate: '20261203' }, currentStopSequence: 13,
+      timestamp: 1049, position: { latitude: 47.47062, longitude: -.55 } } },
+  ] };
+  assert.equal(ridingConfirmed({ current, previous }, ride, platform, undefined, 1050), false);
+  assert.equal(ridingConfirmed({ current, previous }, ride, platform, feed, 1050), true);
+  assert.equal(ridingConfirmed({ current, previous: { ...previous, lat: current.lat } }, ride, platform, feed, 1050), false);
+  feed.entity![0].vehicle!.trip!.tripId = 'another-line';
+  assert.equal(ridingConfirmed({ current, previous }, ride, platform, feed, 1050), false);
+});
+
+test('la descente ne s’active pas quand le véhicule approche ou annonce un arrêt sauté', async () => {
+  const { descentConfirmed } = await import('../src/data/navigation');
+  const exit = visits.at(-1)!;
+  const pair = { current: { ...exit, accuracy: 8, epoch: 2005 }, previous: { ...exit, accuracy: 8, epoch: 2001 } };
+  const feed: Feed = { header: { timestamp: 2005 }, receivedAt: 2005, entity: [
+    { id: 'vehicle', vehicle: { trip: { tripId: 'trip-C', startDate: '20261203' }, currentStopSequence: exit.seq, currentStatus: 0 } },
+  ] };
+  assert.equal(descentConfirmed(pair, ride, exit, feed, 2005), false);
+  feed.entity![0].vehicle!.currentStatus = 1;
+  assert.equal(descentConfirmed(pair, ride, { ...exit, skipped: true }, feed, 2005), false);
+  assert.equal(descentConfirmed(pair, ride, exit, feed, 2005), true);
+});

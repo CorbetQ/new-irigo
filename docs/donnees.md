@@ -37,3 +37,5 @@ Le [Connection Scan Algorithm](https://arxiv.org/abs/1703.05997) parcourt les co
 ## Suivi et accessibilité
 
 Les indications piétonnes utilisent les passages, trottoirs, voies vertes et qualifications explicitement renseignées dans OpenStreetMap. Le mode fauteuil écarte les obstacles identifiés et les quais ou véhicules signalés inaccessibles. Les informations manquantes restent à vérifier. À quai, les départs concurrents sont recherchés sur le même quai dans les deux minutes autour du départ choisi. En transport, la progression provient de la course appariée au véhicule en temps réel, avec une estimation d’après les horaires et une commande manuelle.
+
+Pendant le suivi en premier plan, deux positions récentes et précises permettent de détecter l’arrivée à pied et de distinguer le quai choisi des quais proches. Le passage à bord s’appuie sur le déplacement de l’appareil et la position de la course attendue. Le suivi conserve des confirmations manuelles si la position ou le flux ne permettent pas de trancher.

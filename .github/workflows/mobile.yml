@@ -63,7 +63,14 @@ jobs:
       - run: npx expo prebuild --platform android --no-install
       - name: Construire l’APK de validation
         working-directory: android
-        run: ./gradlew :app:assembleRelease --no-daemon --max-workers=3
+        shell: bash
+        run: |
+          if ./gradlew :app:assembleRelease --no-daemon --max-workers=3 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
+            exit 0
+          fi
+          grep -Eiq 'could not resolve|could not download|connection reset|read timed out' "$RUNNER_TEMP/gradle.log"
+          sleep 12
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=3 --refresh-dependencies
       - name: Activer KVM pour le simulateur
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules

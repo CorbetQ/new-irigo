@@ -5,6 +5,7 @@ import { Accessibility, ArrowDownUp, ArrowRight, Clock3, Footprints, LocateFixed
 import { groupStops, getStop, hasDate, meters, searchStops } from '../data/network';
 import { planJourney, searchAddresses, type Journey, type Place } from '../data/journey';
 import { useTransit } from '../data/state';
+import type { LocalNetwork } from '../data/storage';
 import { useFollow } from '../data/follow-state';
 import { wheelchairDetailsKnown } from '../data/navigation';
 import { clock, compactDate, localDeparture, nowSeconds, parisDate } from '../data/time';
@@ -69,7 +70,7 @@ function PlaceField({ title, value, onChange, active = false }: {
   </View>;
 }
 
-function Result({ option, preferred }: { option: Journey; preferred: boolean }) {
+function Result({ option, preferred, timetable }: { option: Journey; preferred: boolean; timetable?: LocalNetwork }) {
   const { lineById } = useTransit();
   const follow = useFollow();
   const c = useColors();
@@ -91,7 +92,7 @@ function Result({ option, preferred }: { option: Journey; preferred: boolean }) 
       ? <Chip tone="live">Accessibilité renseignée</Chip>
       : <Warning text="Les obstacles connus sont écartés. Certains tronçons ou quais restent à vérifier." /> : null}
     <Button title="Suivre ce trajet" icon={RouteIcon} primary onPress={() => {
-      follow.start(option);
+      follow.start(option, timetable);
       router.push('/suivi');
     }} />
     <Chip pressed={detailed} onPress={() => setDetailed(!detailed)}>{detailed ? 'Masquer les étapes' : 'Voir les étapes'}</Chip>
@@ -122,6 +123,7 @@ export function JourneyScreen() {
   const [result, setResult] = useState<Journey[]>([]);
   const [error, setError] = useState('');
   const request = useRef(0);
+  const plannedTimetable = useRef<LocalNetwork>(undefined);
   const seeded = useRef(false);
   useEffect(() => {
     if (!stop || !d.network || seeded.current) return;
@@ -171,7 +173,7 @@ export function JourneyScreen() {
     setBusy(true);
     try {
       const proposed = await planJourney(d.network.reader, d.walking, d.network.info, origin, destination, depart, now, scheduled ? undefined : d.live.trip, wheelchair);
-      if (id === request.current) { setResult(proposed); setAttempted(true); }
+      if (id === request.current) { plannedTimetable.current = d.network; setResult(proposed); setAttempted(true); }
     } catch {
       if (id === request.current) setError('Le calcul n’a pas abouti. Réessayez ou choisissez deux arrêts.');
     } finally { if (id === request.current) setBusy(false); }
@@ -204,7 +206,7 @@ export function JourneyScreen() {
     {attempted && !result.length ? <Empty title="Aucun trajet trouvé dans les cinq prochaines heures"
       text="Essayez une autre heure ou choisissez des arrêts proches de votre départ et de votre destination." /> : null}
     {result.length ? <Section title="Itinéraires proposés">{result.map((item, index) =>
-      <Result key={`${item.arrival}/${item.boardings}/${item.departure}`} option={item} preferred={index === 0} />
+      <Result key={`${item.arrival}/${item.boardings}/${item.departure}`} option={item} preferred={index === 0} timetable={plannedTimetable.current} />
     )}</Section> : null}
     {!attempted && !busy ? <Type kind="small" muted><RouteIcon size={15} /> Calcul sur le téléphone · bus, tram et marche</Type> : null}
   </Screen>;

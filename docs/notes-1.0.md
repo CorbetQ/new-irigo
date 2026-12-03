@@ -6,7 +6,7 @@ Première version de l’application indépendante pour le réseau d’Angers.
 - Fiches horaires, tracés de lignes, carte et positions de véhicules selon la disponibilité du flux.
 - Perturbations actuelles et à venir, filtrables par motif, ligne et favoris.
 - Itinéraires bus, tram et marche calculés sur l’appareil avec les horaires et le graphe piéton embarqués.
-- Suivi immersif à pied, à quai et à bord, avec indications de traversée, compte à rebours de départ et arrêt de descente mis en évidence.
+- Suivi immersif à pied, à quai et à bord, avec carte à zoom dynamique, plan des quais, compte à rebours et arrêt de descente mis en évidence. Le mode change automatiquement quand la position et les données de trajet concordent.
 - Mode fauteuil qui écarte les obstacles connus et signale les portions à vérifier.
 - Thèmes clair et sombre, recherche d’arrêts et d’adresses, et accès aux sources officielles.
 

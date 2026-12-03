@@ -23,7 +23,7 @@ export const stagesFor = (journey: Journey): Stage[] => journey.legs.flatMap<Sta
   leg.kind === 'walk' ? [{ kind: 'walk', leg }] : [{ kind: 'platform', leg }, { kind: 'ride', leg }]);
 
 export type WalkInstruction = {
-  title: string; meters: number; point: Point; start: Point; kind: number; access: number; turn?: 'left' | 'right';
+  title: string; meters: number; point: Point; start: Point; trace: Point[]; kind: number; access: number; turn?: 'left' | 'right';
 };
 
 const isCrossing = (kind: number) => [path.crossing, path.signals, path.island, path.marked].some((item) => item === kind);
@@ -43,10 +43,11 @@ export function walkingInstructions(parts: WalkPart[]): WalkInstruction[] {
     if (previous?.kind === part.kind && previous.access === part.access && !turn) {
       previous.meters += part.meters;
       previous.point = part.to;
+      previous.trace.push(part.to);
     } else {
       const landmark = walkingLabels[part.kind] ?? walkingLabels[path.road];
       const title = turn ? `Tourner à ${turn === 'left' ? 'gauche' : 'droite'}` : landmark;
-      groups.push({ title, meters: part.meters, point: part.to, start: part.from, kind: part.kind, access: part.access, turn });
+      groups.push({ title, meters: part.meters, point: part.to, start: part.from, trace: [part.from, part.to], kind: part.kind, access: part.access, turn });
     }
     previousPart = part;
   }
@@ -97,4 +98,70 @@ export function wheelchairDetailsKnown(journey: Journey) {
   return journey.legs.every((leg) => leg.kind === 'ride'
     ? [leg.boardAccess, leg.vehicleAccess, leg.alightAccess].every((access) => access === 1)
     : !!leg.parts?.length && leg.parts.every((part) => part.meters <= 3 || part.access === 1));
+}
+
+export type LocationFix = Point & { accuracy: number; epoch: number };
+export type LocationPair = { current: LocationFix; previous?: LocationFix };
+
+export function reliableFix(point: LocationFix | undefined, now: number) {
+  return !!point && point.accuracy > 0 && point.accuracy <= 40 && now - point.epoch < 18 && now - point.epoch > -4;
+}
+
+function twoFixes(pair: LocationPair | undefined, now: number) {
+  if (!pair?.previous || !reliableFix(pair.current, now) || !reliableFix(pair.previous, now)) return;
+  const elapsed = pair.current.epoch - pair.previous.epoch;
+  if (elapsed < 2 || elapsed > 16) return;
+  return { current: pair.current, previous: pair.previous, speed: meters(pair.current, pair.previous) / elapsed };
+}
+
+export function reachedOnFoot(pair: LocationPair | undefined, target: Point, now: number) {
+  const fix = twoFixes(pair, now);
+  return !!fix && fix.current.accuracy <= 25 && fix.previous.accuracy <= 25 &&
+    meters(fix.current, target) < 27 && meters(fix.previous, target) < 32;
+}
+
+export function atSelectedPlatform(pair: LocationPair | undefined, target: Point, otherPlatforms: Point[], now: number) {
+  const fix = twoFixes(pair, now);
+  if (!fix) return false;
+  return [fix.current, fix.previous].every((sample) => {
+    const distance = meters(sample, target);
+    return sample.accuracy <= 22 && distance <= 23 &&
+      otherPlatforms.every((other) => meters(sample, other) > distance + Math.max(6, sample.accuracy * .65));
+  });
+}
+
+export function ridingConfirmed(pair: LocationPair | undefined, ride: Ride, platform: Point, feed: Feed | undefined, now: number) {
+  const fix = twoFixes(pair, now);
+  const vehicle = trackedVehicle(feed, ride.tripId, ride.date, now);
+  if (!fix || fix.speed < 2.2 || !vehicle?.position || Math.abs(now - (vehicle.timestamp ?? feed!.header.timestamp ?? 0)) > 42) return false;
+  if (vehicle.currentStopSequence != null && vehicle.currentStopSequence <= ride.boardSeq) return false;
+  const position = { lat: vehicle.position.latitude, lon: vehicle.position.longitude };
+  return meters(position, platform) > 48 && meters(fix.current, platform) > 43 &&
+    meters(fix.current, position) < 70 && meters(fix.previous, position) < 110;
+}
+
+export function descentConfirmed(
+  pair: LocationPair | undefined, ride: Ride, exit: StopVisit, feed: Feed | undefined, now: number,
+) {
+  const fix = twoFixes(pair, now);
+  if (!fix || exit.skipped || fix.speed > 2.45 || fix.current.accuracy > 27 ||
+    meters(fix.current, exit) > 36 || meters(fix.previous, exit) > 45) return false;
+  const vehicle = trackedVehicle(feed, ride.tripId, ride.date, now);
+  const sequence = vehicle?.currentStopSequence;
+  if (sequence != null) {
+    return sequence === exit.seq && vehicle?.currentStatus === 1 ||
+      sequence > exit.seq && meters(fix.current, exit) < 25;
+  }
+  return now >= exit.arrival - 20 && now <= exit.arrival + 170 && meters(fix.current, exit) < 25;
+}
+
+export function walkingFrame(instruction: Pick<WalkInstruction, 'start' | 'point'>, current?: Point) {
+  const origin = current ?? instruction.start;
+  const endpoint = instruction.point;
+  const round = (value: number) => Math.round(value * 10000) / 10000;
+  const distance = meters(origin, endpoint);
+  return {
+    center: { lat: round((origin.lat + endpoint.lat) / 2), lon: round((origin.lon + endpoint.lon) / 2) },
+    zoom: distance <= 36 ? 18.5 : distance <= 90 ? 17.6 : distance <= 200 ? 16.9 : distance <= 420 ? 15.9 : 14.8,
+  };
 }
