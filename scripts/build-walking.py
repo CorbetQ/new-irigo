@@ -112,7 +112,7 @@ def transfers(edges, origin, access, platforms):
                 heappush(heap, (new, end))
 
 
-def build(pbf, transit, output):
+def build(pbf, transit, output, source_url):
     with sqlite3.connect(transit) as source:
         stops = list(source.execute("SELECT id, lon, lat FROM stops"))
     if not stops:
@@ -160,7 +160,7 @@ def build(pbf, transit, output):
             for other, length in transfers(ways.edges, node, cost, platforms) if stop != other
         ))
         db.executemany("INSERT INTO metadata VALUES (?,?)", (
-            ("source", "https://download.geofabrik.de/europe/france/pays-de-la-loire.html"),
+            ("source", source_url),
             ("licence", "ODbL 1.0, © les contributeurs OpenStreetMap"),
             ("generatedAt", datetime.now(timezone.utc).isoformat()),
         ))
@@ -174,5 +174,6 @@ if __name__ == "__main__":
     parser.add_argument("pbf", type=Path)
     parser.add_argument("--transit", type=Path, default=Path("assets/transit.db"))
     parser.add_argument("--output", type=Path, default=Path("assets/walking.db"))
+    parser.add_argument("--source", default="https://download.geofabrik.de/europe/france/pays-de-la-loire-latest.osm.pbf")
     args = parser.parse_args()
-    build(args.pbf, args.transit, args.output)
+    build(args.pbf, args.transit, args.output, args.source)

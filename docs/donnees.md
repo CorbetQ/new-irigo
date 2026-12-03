@@ -14,7 +14,7 @@ Pour utiliser une archive déjà téléchargée, exécuter `npm run data:transit
 
 ## Graphe piéton et carte
 
-Copyright [© les contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright), licence ODbL 1.0. Le graphe piéton est une base séparée issue de l’[extrait Géofabrik des Pays de la Loire](https://download.geofabrik.de/europe/france/pays-de-la-loire.html). Le fond de carte interactif est fourni par [OpenFreeMap](https://openfreemap.org/). Les adresses proviennent du [service de géocodage de la Géoplateforme IGN](https://adresse-site-refonte.mut-dev.ign.fr/outils/api-doc/adresse).
+Copyright [© les contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright), licence ODbL 1.0. Le graphe piéton est une base séparée issue de l’[extrait Géofabrik des Pays de la Loire](https://download.geofabrik.de/europe/france/pays-de-la-loire.html). Le miroir Geofabrik et l’[extrait du Maine-et-Loire d’OpenStreetMap France](https://download.openstreetmap.fr/extracts/europe/france/pays_de_la_loire/) peuvent prendre le relais du téléchargement. L’URL effectivement utilisée figure dans les métadonnées de la base. Le fond de carte interactif est fourni par [OpenFreeMap](https://openfreemap.org/). Les adresses proviennent du [service de géocodage de la Géoplateforme IGN](https://adresse-site-refonte.mut-dev.ign.fr/outils/api-doc/adresse).
 
 ```sh
 python -m venv .venv
