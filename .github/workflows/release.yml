@@ -1,0 +1,74 @@
+name: Publication GitHub 1.0
+
+on:
+  push:
+    branches: [main]
+    paths: [release/validated-build.json, release/signature-v1.0.0.json]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release-1.0
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'CorbetQ/new-irigo'
+    name: Préparer la signature et publier v1.0.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Vérifier les builds sources
+        shell: bash
+        run: |
+          record=release/validated-build.json
+          if [[ -f release/signature-v1.0.0.json ]]; then record=release/signature-v1.0.0.json; fi
+          run="$(jq -er '.runId | select(type == "number") | tostring | select(test("^[0-9]+$"))' "$record")"
+          commit="$(jq -er '.commit | select(test("^[0-9a-f]{40}$"))' "$record")"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$commit"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_branch)" = main
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .path)" = .github/workflows/mobile.yml
+          git merge-base --is-ancestor "$commit" HEAD
+          if [[ "$record" = release/validated-build.json ]]; then
+            gh run download "$run" -n android-validation --dir build/source
+            apk="$(find build/source -name app-release.apk -print -quit)"
+            test -s "$apk"
+            python3 scripts/apk-signature.py digest "$apk"
+            echo "RELEASE_SIGNED=false" >> "$GITHUB_ENV"
+          else
+            gh run download "$run" -n android-validation -n ios-simulator -n transit-and-walking --dir build/source
+            echo "RELEASE_SIGNED=true" >> "$GITHUB_ENV"
+            echo "RELEASE_COMMIT=$commit" >> "$GITHUB_ENV"
+          fi
+      - name: Vérifier la signature et les archives
+        if: env.RELEASE_SIGNED == 'true'
+        shell: bash
+        run: |
+          mkdir -p build/release
+          apk="$(find build/source/android-validation -name app-release.apk -print -quit)"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -s "$apk" && test -x "$apksigner"
+          python3 scripts/apk-signature.py attach "$apk" release/signature-v1.0.0.json build/release/Maine-en-route-v1.0.0-android.apk
+          "$apksigner" verify --verbose --print-certs build/release/Maine-en-route-v1.0.0-android.apk
+          ios="$(find build/source/ios-simulator -name Maine-en-route-v1.0.0-ios-simulator.zip -print -quit)"
+          test -s "$ios"
+          unzip -tq "$ios"
+          cp "$ios" build/release/
+          cp docs/donnees.md build/source/transit-and-walking/SOURCES.md
+          (cd build/source/transit-and-walking && zip -q ../../release/Maine-en-route-v1.0.0-donnees.zip transit.db walking.db SOURCES.md)
+          (cd build/release && sha256sum ./*.apk ./*.zip > SHA256SUMS.txt)
+      - name: Publier la release
+        if: env.RELEASE_SIGNED == 'true'
+        shell: bash
+        run: |
+          gh release create v1.0.0 build/release/* --target "$RELEASE_COMMIT" \
+            --title "Maine en route 1.0.0" --notes-file docs/notes-1.0.md
+          gh release view v1.0.0 --json url,tagName,assets --jq '{url,tagName,assets:[.assets[].name]}'

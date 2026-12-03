@@ -3,6 +3,7 @@ name: Vérification mobile
 on:
   push:
     branches: [main]
+    paths-ignore: [release/**, .github/workflows/release.yml, scripts/apk-signature.py, docs/notes-1.0.md]
   pull_request:
   workflow_dispatch:
 
