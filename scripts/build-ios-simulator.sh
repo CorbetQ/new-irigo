@@ -17,6 +17,7 @@ test "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Info.plist")" 
 test "$(plutil -extract CFBundleVersion raw -o - "$app/Info.plist")" = "$build_number"
 test -d "$app/PlugIns/ExpoWidgetsTarget.appex"
 grep -aq 'MaineJourney' "$app/main.jsbundle"
+grep -aq 'MaineBoard' "$app/main.jsbundle"
 
 device="$(xcrun simctl list -j devices available | python3 -c '
 import json, sys

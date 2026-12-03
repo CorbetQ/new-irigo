@@ -8,10 +8,11 @@ import { notificationsAllowed } from './notifications';
 import { readLiveBoards } from './personal-store';
 import { fetchFeed, type Feed } from './realtime';
 import { transitForFollow, type LocalNetwork } from './storage';
-import { nowSeconds } from './time';
+import { nowSeconds, zone } from './time';
 
 const task = 'maine-tableaux-live-v1';
 export const boardChannel = 'maine-board';
+export const reminderOnly = Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) < 26;
 
 export async function boardNoticesAllowed() {
   if (Platform.OS === 'web' || !await notificationsAllowed()) return false;
@@ -27,26 +28,41 @@ export async function allowBoardNotices() {
   return boardNoticesAllowed();
 }
 
-async function reminders(plan: BoardActivity[], scheduled: Set<string>, now: number) {
-  if (!plan.length && reminderSignature === '') return;
-  const desired = (await boardNoticesAllowed() ? plan : []).filter((item) =>
-    item.startsAt > now && !scheduled.has(item.key)).slice(0, 56);
-  const signature = JSON.stringify(desired.map(({ key, title }) => [key, title]));
+async function reminders(boards: LiveBoard[], plan: BoardActivity[], scheduled: Set<string>, now: number) {
+  const allowed = await boardNoticesAllowed();
+  const desired: { title: string; key: string; trigger: Notifications.CalendarTriggerInput | Notifications.DateTriggerInput }[] = [];
+  if (allowed && reminderOnly) {
+    for (const board of boards) {
+      const [hour, minute] = board.time.split(':').map(Number);
+      for (const day of board.days.length === 7 ? [0] : board.days) desired.push({
+        title: board.title, key: `${board.id}-repeat-${day}-${board.time}`,
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.CALENDAR, repeats: true,
+          timezone: zone, weekday: day ? day % 7 + 1 : undefined, hour, minute },
+      });
+    }
+  } else if (allowed) {
+    for (const item of plan) if (item.startsAt > now && !scheduled.has(item.key)) desired.push({
+      key: item.key, title: item.title, trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: item.startsAt * 1000 },
+    });
+  }
+  const pending = desired.slice(0, 56);
+  const signature = JSON.stringify(pending.map(({ key, title }) => [key, title]));
   if (signature === reminderSignature) return;
   const current = (await Notifications.getAllScheduledNotificationsAsync()).filter(({ content }) => content.data?.kind === 'board');
-  const keys = new Map(desired.map((item) => [item.key, item.title]));
+  const keys = new Map(pending.map((item) => [item.key, item.title]));
   const kept = new Set<string>();
   for (const { identifier, content } of current) {
     const key = content.data?.window;
     if (typeof key === 'string' && keys.get(key) === content.title && !kept.has(key)) kept.add(key);
     else await Notifications.cancelScheduledNotificationAsync(identifier);
   }
-  for (const item of desired) {
-    if (kept.has(item.key) || item.startsAt <= nowSeconds()) continue;
+  for (const item of pending) {
+    if (kept.has(item.key)) continue;
+    if (item.trigger.type === Notifications.SchedulableTriggerInputTypes.DATE && Number(item.trigger.date) <= Date.now()) continue;
     await Notifications.scheduleNotificationAsync({
       identifier: `maine-board-${item.key}`,
       content: { title: item.title, body: 'Ouvre ton Tableau Live pour voir les prochains départs.', data: { kind: 'board', window: item.key } },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: item.startsAt * 1000 },
+      trigger: item.trigger,
     });
   }
   reminderSignature = signature;
@@ -100,7 +116,7 @@ export function syncLiveBoards(options: { foreground: boolean; feed?: Feed; netw
     futureCards = future;
     if (Platform.OS !== 'web') {
       const keys = await syncNativeBoards(plan, stillForeground);
-      if (Platform.OS === 'ios') await reminders(plan, new Set(keys), now);
+      if (Platform.OS === 'ios') await reminders(boards, plan, new Set(keys), now);
       if (options.refreshTask) await setBoardRefresh(boards.length > 0);
     }
     return plan;

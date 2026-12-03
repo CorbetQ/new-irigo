@@ -11,6 +11,7 @@
       "bundleIdentifier": "io.github.corbetq.newirigo",
       "buildNumber": "2",
       "supportsTablet": true,
+      "icon": { "light": "./assets/icon.png", "tinted": "./assets/ios-tinted-icon.png" },
       "config": {
         "usesNonExemptEncryption": false
       }

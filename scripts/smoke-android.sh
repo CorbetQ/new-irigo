@@ -34,12 +34,31 @@ open_screen() {
   screen_contains "$2"
 }
 
+tap_label() {
+  local x y
+  read -r x y < <(adb shell cat /sdcard/maine-ui.xml | python3 -c '
+import re, sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.stdin).iter("node"):
+    if sys.argv[1] in (node.get("text"), node.get("content-desc")):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+' "$1")
+  adb shell input tap "$x" "$y"
+}
+
 screen_contains 'Chercher un itinéraire'
 adb exec-out screencap -p > build/android-home.png
 open_screen discover 'Arrêt à environ'
 open_screen map 'Options de la carte'
+adb exec-out screencap -p > build/android-map.png
+tap_label 'Options de la carte'
+screen_contains 'Centrer sur ma position'
+adb exec-out screencap -p > build/android-map-options.png
+adb shell input keyevent KEYCODE_BACK
 open_screen live-boards 'Nouveau tableau'
 open_screen live-board 'Ajouter une ligne'
+adb exec-out screencap -p > build/android-live-board.png
 open_screen app-updates 'Version installée'
 open_screen trips 'Voir mon récap annuel'
 open_screen traffic-settings 'Tout le réseau'

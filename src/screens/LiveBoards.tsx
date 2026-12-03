@@ -2,7 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Bell, CalendarDays, Clock3, MapPin, Plus, RadioTower, Search, Settings2, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, AppState, Linking, Platform, StyleSheet, View } from 'react-native';
-import { activeBoards, allowBoardNotices, boardNoticesAllowed } from '../data/live-board-runtime';
+import { activeBoards, allowBoardNotices, boardNoticesAllowed, reminderOnly } from '../data/live-board-runtime';
 import { useLiveBoards } from '../data/live-board-state';
 import { boardDurations, boardWindows, validBoardTime, weekdays, type BoardLine, type LiveBoard } from '../data/live-board';
 import { exactBoardAlarms, openBoardAlarmSettings } from '../data/native-board';
@@ -15,7 +15,6 @@ import { useQuery } from './shared';
 
 const standardDays = [1, 2, 3, 4, 5];
 const freshBoard: Omit<LiveBoard, 'id' | 'updatedAt'> = { title: '', time: '07:30', days: standardDays, duration: 60, enabled: true, lines: [] };
-const reminderOnly = Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) < 26;
 const edit = (id?: string) => router.push(id ? { pathname: '/live-board', params: { id } } : '/live-board');
 
 function daysLabel(days: number[]) {

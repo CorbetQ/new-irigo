@@ -119,6 +119,9 @@ jobs:
           path: |
             android/app/build/outputs/apk/release/app-release.apk
             build/android-home.png
+            build/android-map.png
+            build/android-map-options.png
+            build/android-live-board.png
           if-no-files-found: error
           retention-days: 7
 
