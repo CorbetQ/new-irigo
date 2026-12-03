@@ -1,19 +1,20 @@
 import type { ReactNode } from 'react';
 import { router } from 'expo-router';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type TextProps } from 'react-native';
+import { ActivityIndicator, Animated, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type TextProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, ChevronRight, CircleAlert, Radio, Star, type LucideIcon } from 'lucide-react-native';
 import { useTransit } from '../data/state';
 import type { Departure, Route } from '../data/network';
 import { clock } from '../data/time';
-import { lineColors, radius, spacing, stroke, useColors } from './theme';
+import { displayFont, lineColors, radius, routeTone, spacing, stroke, useColors } from './theme';
+import { usePressBounce } from './motion';
 
 type TextKind = 'title' | 'heading' | 'body' | 'small' | 'caption';
 const typography = StyleSheet.create({
-  title: { fontSize: 33, fontWeight: '900', letterSpacing: -1.35 },
-  heading: { fontSize: 21, fontWeight: '800', letterSpacing: -.55 },
-  body: { fontSize: 16, fontWeight: '600' },
-  small: { fontSize: 14, fontWeight: '500' },
+  title: { fontFamily: displayFont, fontSize: 41, letterSpacing: -1.8 },
+  heading: { fontFamily: displayFont, fontSize: 25, letterSpacing: -.75 },
+  body: { fontSize: 16, fontWeight: '700' },
+  small: { fontSize: 14, fontWeight: '600' },
   caption: { fontSize: 12, fontWeight: '700' },
 });
 
@@ -67,23 +68,28 @@ export function Card({ children }: { children: ReactNode }) {
 
 export function IconButton({ icon: Icon, title, onPress, selected = false }: { icon: LucideIcon; title: string; onPress: () => void; selected?: boolean }) {
   const c = useColors();
-  return <Pressable
+  const bounce = usePressBounce();
+  return <Animated.View style={bounce.style}><Pressable
     accessibilityLabel={title} accessibilityRole="button" accessibilityState={selected ? { selected } : undefined}
-    onPress={onPress} style={({ pressed }) => [styles.icon, { backgroundColor: selected ? c.lime : c.sunken, opacity: pressed ? .68 : 1 }]}
-  ><Icon size={20} strokeWidth={stroke.icon} color={selected ? c.limeInk : c.ink} fill={selected && Icon === Star ? c.limeInk : 'none'} /></Pressable>;
+    onPress={onPress} onPressIn={bounce.onPressIn} onPressOut={bounce.onPressOut}
+    style={({ pressed }) => [styles.icon, { backgroundColor: selected ? c.lime : c.sunken, borderColor: c.border, opacity: pressed ? .83 : 1 }]}
+  ><Icon size={20} strokeWidth={stroke.icon} color={selected ? c.limeInk : c.ink} fill={selected && Icon === Star ? c.limeInk : 'none'} /></Pressable></Animated.View>;
 }
 
 export function Button({ icon: Icon, title, onPress, primary = false, disabled = false, trailing = false }: {
   icon?: LucideIcon; title: string; onPress: () => void; primary?: boolean; disabled?: boolean; trailing?: boolean;
 }) {
   const c = useColors();
+  const bounce = usePressBounce();
   const ink = primary ? c.limeInk : c.ink;
-  return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
-    style={({ pressed }) => [styles.button, { backgroundColor: primary ? c.lime : c.sunken, opacity: disabled ? .5 : pressed ? .72 : 1 }]}>
+  return <Animated.View style={bounce.style}><Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
+    onPressIn={bounce.onPressIn} onPressOut={bounce.onPressOut}
+    style={({ pressed }) => [styles.button, { backgroundColor: primary ? c.lime : c.sunken, borderColor: primary ? c.popInk : c.border,
+      opacity: disabled ? .5 : pressed ? .9 : 1 }]}>
     {Icon && !trailing ? <Icon size={19} strokeWidth={stroke.icon} color={ink} /> : null}
     <Type style={[styles.grow, { color: ink }]}>{title}</Type>
     {Icon && trailing ? <Icon size={20} strokeWidth={stroke.icon} color={ink} /> : null}
-  </Pressable>;
+  </Pressable></Animated.View>;
 }
 
 export function Chip({ children, pressed, onPress, tone }: {
@@ -102,7 +108,8 @@ export function Chip({ children, pressed, onPress, tone }: {
 
 export function Badge({ line, fallback }: { line?: Route; fallback?: string }) {
   const c = lineColors(line?.color);
-  return <View style={[styles.badge, { backgroundColor: c.backgroundColor }]}>
+  const theme = useColors();
+  return <View style={[styles.badge, { backgroundColor: c.backgroundColor, borderColor: theme.border }]}>
     <Type kind="body" style={{ color: c.color, fontWeight: '800', textAlign: 'center' }}>{line?.name || fallback || '–'}</Type>
   </View>;
 }
@@ -115,8 +122,8 @@ export function Field({ icon: Icon, ...props }: TextInputProps & { icon?: Lucide
   </View>;
 }
 
-export function Row({ icon: Icon, leading, title, subtitle, trailing, onPress, divider = false }: {
-  icon?: LucideIcon; leading?: ReactNode; title: string; subtitle?: string; trailing?: ReactNode; onPress?: () => void; divider?: boolean;
+export function Row({ icon: Icon, leading, title, subtitle, trailing, onPress, divider = false, tint }: {
+  icon?: LucideIcon; leading?: ReactNode; title: string; subtitle?: string; trailing?: ReactNode; onPress?: () => void; divider?: boolean; tint?: string;
 }) {
   const c = useColors();
   const items = <>
@@ -127,7 +134,7 @@ export function Row({ icon: Icon, leading, title, subtitle, trailing, onPress, d
     </View>
     {trailing || (onPress ? <ChevronRight size={18} strokeWidth={stroke.icon} color={c.muted} /> : null)}
   </>;
-  const style = [styles.row, divider && { borderTopWidth: stroke.border, borderTopColor: c.border }];
+  const style = [styles.row, tint && { backgroundColor: tint }, divider && { borderTopWidth: stroke.border, borderTopColor: c.border }];
   return onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [...style, { opacity: pressed ? .65 : 1 }]}>{items}</Pressable>
     : <View style={style}>{items}</View>;
 }
@@ -139,6 +146,7 @@ export function Departures({ list, now, routes, onStop, absolute = false }: { li
     const time = !absolute && minutes < 60 ? minutes === 0 ? 'À quai' : `${minutes} min` : clock(item.time);
     return <Row key={`${item.trip}/${item.stop}/${item.time}`} divider={index > 0}
       leading={<Badge line={routes.get(item.route)} fallback={item.route} />}
+      tint={routeTone(routes.get(item.route)?.color, c.dark).soft}
       title={item.headsign || routes.get(item.route)?.label || 'Départ'} subtitle={item.stopName}
       onPress={onStop ? () => onStop(item.stop) : undefined}
       trailing={<View style={styles.departure}>
@@ -187,10 +195,10 @@ const styles = StyleSheet.create({
   section: { gap: spacing.sm },
   sectionTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   card: { borderWidth: stroke.border, borderRadius: radius.card, overflow: 'hidden' },
-  icon: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  button: { minHeight: 50, borderRadius: radius.field, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 11, gap: 10 },
-  chip: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingVertical: 5, paddingHorizontal: 10, justifyContent: 'center' },
-  badge: { minWidth: 40, minHeight: 38, borderRadius: 12, justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 7 },
+  icon: { width: 44, height: 44, borderRadius: radius.pill, borderWidth: stroke.border, alignItems: 'center', justifyContent: 'center' },
+  button: { minHeight: 51, borderRadius: radius.field, borderWidth: stroke.border, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 11, gap: 10 },
+  chip: { alignSelf: 'flex-start', flexShrink: 0, borderRadius: radius.pill, paddingVertical: 5, paddingHorizontal: 10, justifyContent: 'center' },
+  badge: { minWidth: 42, minHeight: 38, borderRadius: 12, borderWidth: 2, justifyContent: 'center', paddingVertical: 5, paddingHorizontal: 7 },
   field: { minHeight: 52, borderWidth: stroke.border, borderRadius: radius.field, flexDirection: 'row', gap: 10, alignItems: 'center', paddingHorizontal: 14 },
   input: { flex: 1, minHeight: 50, paddingVertical: 8, fontSize: 16 },
   row: { minHeight: 65, paddingVertical: 11, paddingHorizontal: 13, flexDirection: 'row', gap: 11, alignItems: 'center' },

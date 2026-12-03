@@ -8,14 +8,16 @@ import { useTransit } from '../data/state';
 import { useFollow } from '../data/follow-state';
 import { compactDate, parisDate } from '../data/time';
 import { Badge, Button, Card, Chip, Departures, Empty, IconButton, Loading, NetworkError, Row, Screen, Section, Type, Warning } from '../ui/components';
-import { stroke, useColors } from '../ui/theme';
+import { routeTone, stroke, useColors } from '../ui/theme';
 import { TransitMap } from '../ui/TransitMap';
+import { BounceIn, useReducedMotion } from '../ui/motion';
 import { linePage, stopPage, useQuery } from './shared';
 
 export function Home() {
   const d = useTransit();
   const { session } = useFollow();
   const c = useColors();
+  const reduced = useReducedMotion();
   const center = d.position && meters(d.position, angers) < 34_000 ? d.position : angers;
   const { value: nearby } = useQuery(() => d.network && around(d.network.reader, center, 2400), [d.network, center.lat, center.lon]);
   const { value: favorites } = useQuery(() => d.network && Promise.all(d.prefs.stops.map((id) => getStop(d.network!.reader, id))),
@@ -54,20 +56,20 @@ export function Home() {
   return <Screen refresh>
     <View style={styles.header}>
       <Image source={require('../../assets/icon.png')} accessibilityIgnoresInvertColors style={styles.logo} />
-      <View style={styles.flex}><Type kind="heading">Maine en route</Type><Type kind="small" muted>Angers Loire Métropole</Type></View>
+      <View style={styles.flex}><Type kind="heading">Maine en route</Type><Type kind="small" muted>Bus et tram à Angers</Type></View>
       <IconButton title="Rechercher un arrêt ou une ligne" icon={Search} onPress={() => router.push('/search')} />
     </View>
 
-    <View style={[styles.hero, { backgroundColor: c.hero }]}>
-      <View pointerEvents="none" style={[styles.accent, { borderColor: c.lavender }]} />
-      <View pointerEvents="none" style={[styles.accentInner, { borderColor: c.coral }]} />
-      <View style={styles.heroHeader}>
-        <Type kind="title" accessibilityRole="header" style={[styles.heroTitle, { color: c.heroText }]}>On bouge{' '}?</Type>
-        <View style={[styles.heroIcon, { backgroundColor: c.coral }]}><TramFront color={c.popInk} size={25} strokeWidth={stroke.activeIcon} /></View>
+    <BounceIn identity="home" reduced={reduced} style={[styles.hero, { backgroundColor: c.hero, borderColor: c.border }]}>
+      <View style={styles.poster}>
+        <Image source={require('../../assets/angers-affiche.png')} accessible={false} resizeMode="cover" style={styles.art} />
+        <Type kind="title" accessibilityRole="header" style={[styles.heroTitle, { color: c.heroText }]}>{'Angers,\non bouge ?'}</Type>
       </View>
-      <Button title="Chercher un itinéraire" icon={ArrowRight} trailing primary onPress={() => router.push('/journey')} />
-      {session ? <Button title="Reprendre mon trajet" icon={TramFront} onPress={() => router.push('/suivi')} /> : null}
-    </View>
+      <View style={styles.heroActions}>
+        <Button title="Chercher un itinéraire" icon={ArrowRight} trailing primary onPress={() => router.push('/journey')} />
+        {session ? <Button title="Reprendre mon trajet" icon={TramFront} onPress={() => router.push('/suivi')} /> : null}
+      </View>
+    </BounceIn>
 
     <View style={styles.location}>
       <View style={styles.locationLabel}>
@@ -92,7 +94,7 @@ export function Home() {
 
     <Section title="Mes favoris" action={<IconButton title="Ajouter des favoris" icon={Star} onPress={() => router.push('/search')} />}>
       {favoriteRoutes.length || favorites?.some(Boolean) ? <Card>
-        {favoriteRoutes.map((line, i) => <Row key={line.id} divider={i > 0} leading={<Badge line={line} />} title={line.label}
+        {favoriteRoutes.map((line, i) => <Row key={line.id} divider={i > 0} leading={<Badge line={line} />} title={line.label} tint={routeTone(line.color, c.dark).soft}
           subtitle={line.category} onPress={() => linePage(line.id)} />)}
         {favorites?.flatMap((stop, i) => stop ? [<Row key={stop.id} divider={i > 0 || favoriteRoutes.length > 0} icon={MapPin} title={stop.name}
           subtitle="Arrêt favori" onPress={() => stopPage(stop.id)} />] : [])}
@@ -117,12 +119,12 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   logo: { width: 49, height: 49, borderRadius: 16 },
   flex: { flex: 1, minWidth: 0 },
-  hero: { borderRadius: 26, padding: 18, gap: 19, overflow: 'hidden' },
-  heroHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  heroTitle: { flex: 1, paddingTop: 1 },
-  heroIcon: { width: 52, height: 52, borderRadius: 19, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '10deg' }] },
-  accent: { position: 'absolute', right: -54, top: -99, width: 221, height: 221, borderRadius: 111, borderWidth: 4, opacity: .21 },
-  accentInner: { position: 'absolute', right: -21, top: -76, width: 167, height: 167, borderRadius: 84, borderWidth: 17, opacity: .09 },
+  hero: { borderRadius: 27, borderWidth: 3.5, overflow: 'hidden' },
+  poster: { minHeight: 208, aspectRatio: 1.54, justifyContent: 'flex-start' },
+  art: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  heroTitle: { position: 'relative', zIndex: 1, marginHorizontal: 17, marginTop: 17, fontSize: 41, lineHeight: 39, letterSpacing: -1.65,
+    textShadowColor: '#241039', textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 1 },
+  heroActions: { padding: 11, gap: 10 },
   location: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   locationLabel: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

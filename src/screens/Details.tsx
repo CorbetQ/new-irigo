@@ -8,13 +8,18 @@ import { useTransit } from '../data/state';
 import { compactDate, parisDate } from '../data/time';
 import { Badge, Button, Card, Chip, Departures, Empty, IconButton, Loading, NetworkError, PageTitle, Row, Screen, Section, Type, Warning } from '../ui/components';
 import { TransitMap } from '../ui/TransitMap';
+import { routeTone, useColors } from '../ui/theme';
+import { BounceIn, useReducedMotion } from '../ui/motion';
 import { NoticeCard } from './Info';
 import { linePage, stopPage, useQuery } from './shared';
 
 export function LineDetails() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const d = useTransit();
+  const c = useColors();
+  const reduced = useReducedMotion();
   const line = d.lineById.get(id);
+  const tone = routeTone(line?.color, c.dark);
   const [picked, setPicked] = useState('');
   const [atStop, setAtStop] = useState('');
   const { value: catalog } = useQuery(() => d.network && variants(d.network.reader, id), [d.network, id]);
@@ -36,7 +41,10 @@ export function LineDetails() {
       action={line && <IconButton title={starred ? 'Retirer la ligne des favoris' : 'Ajouter la ligne aux favoris'} icon={Star} selected={starred}
         onPress={() => d.toggle('lines', id)} />} />
     {!line ? d.loadError ? <NetworkError /> : d.network ? <Empty title="Cette ligne est indisponible" /> : <Loading /> : <>
-      <Card><Row leading={<Badge line={line} />} title={line.label} /></Card>
+      <BounceIn identity={id} reduced={reduced} style={[styles.lineHero, { backgroundColor: tone.fill, borderColor: c.border }]}>
+        <Badge line={line} />
+        <Type kind="heading" style={[styles.lineTitle, { color: tone.ink }]}>{line.label}</Type>
+      </BounceIn>
       {catalog?.length ? <Section title="Direction et variante">
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           {catalog.map((item, index) => <Chip key={item.trip} pressed={pickedVariant?.trip === item.trip} onPress={() => { setPicked(item.trip); setAtStop(''); }}>
@@ -122,4 +130,6 @@ export function StopDetails() {
 
 const styles = StyleSheet.create({
   chips: { gap: 8, paddingRight: 4 },
+  lineHero: { gap: 12, padding: 18, borderRadius: 23, borderWidth: 3, alignItems: 'flex-start' },
+  lineTitle: { fontSize: 32, letterSpacing: -1 },
 });

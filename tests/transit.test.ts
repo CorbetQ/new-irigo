@@ -9,6 +9,7 @@ import { decodeFeed, getNotices, isFresh, noticeState, predictions } from '../sr
 import descriptor from '../src/data/gtfs-realtime-schema.json';
 import { clock, localDeparture, serviceDays } from '../src/data/time';
 import { stationFeatures, stationFrame } from '../src/data/station-plan';
+import { contrast, lineColors, routeTone } from '../src/ui/palette';
 
 const feedType = Root.fromJSON(descriptor).lookupType('transit_realtime.FeedMessage');
 
@@ -124,6 +125,14 @@ test('les bases embarquées donnent des départs et un itinéraire sur le résea
     const time = localDeparture(date, '12:15');
     const allRoutes = await routes(db);
     assert.deepEqual(allRoutes.filter((r) => r.mode === 0).map((r) => r.name), ['A', 'B', 'C']);
+    for (const route of allRoutes) {
+      const badge = lineColors(route.color);
+      const day = routeTone(route.color);
+      const night = routeTone(route.color, true);
+      assert.ok(contrast(badge.backgroundColor, badge.color) >= 4.5);
+      assert.ok(contrast(day.fill, day.ink) >= 4.5 && contrast(day.soft, '#150B24') >= 4.5 && contrast(night.soft, '#FFF8EC') >= 4.5);
+    }
+    assert.equal(new Set(allRoutes.filter((r) => r.mode === 0).map((r) => routeTone(r.color).fill)).size, 3);
     const foch = await platformServices(db, ['1FMBL', '2FMBL']);
     assert.ok(foch.some((service) => service.stop === '1FMBL' && service.route === 'C' && service.terminus === 'Roseraie'));
     assert.ok(foch.some((service) => service.stop === '2FMBL' && service.route === 'C' && service.terminus === 'Belle-Beille Campus'));

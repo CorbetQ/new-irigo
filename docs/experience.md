@@ -18,8 +18,9 @@ Sources et images d’inspiration
 
 ## Décisions de design
 
-- L’accueil prend une direction plus vive avec un fond lilas, un bloc violet et des actions citron vert. Les badges des lignes gardent les couleurs du réseau et choisissent le texte blanc ou noir selon le contraste.
-- Le suivi met en scène les changements de mode. Le violet identifie la marche, le corail le quai et le citron vert le trajet à bord. Les transitions et le point animé respectent la préférence de réduction des animations de l’appareil.
+- L’illustration originale de l’accueil reprend les tours rayées du château, la Maine et les toits angevins. Le fond tuffeau et les contours schiste contrastent avec le violet, le citron vert et le turquoise. [Château d’Angers, Centre des monuments nationaux](https://www.chateau-angers.fr/decouvrir/les-moments-chouettes-des-activites-des-jeux-et-des-defis-pour-tous/t-as-pige-c-est-archi-facile)
+- Les badges gardent les couleurs officielles du réseau. Les fiches, passages et modes de suivi utilisent des variantes plus vives de la teinte de la ligne, avec un texte adapté à leur luminance. Les titres utilisent Bricolage Grotesque ExtraBold, distribuée sous SIL Open Font License. [Projet Bricolage Grotesque](https://github.com/ateliertriay/bricolage)
+- Les boutons réagissent avec un ressort et les changements de mode se font avec un léger rebond. Les ressorts, transitions et points animés respectent le réglage de réduction des animations de l’appareil.
 - À pied, la carte occupe la vue principale et le cadrage évolue avec la distance de l’indication. À l’arrêt, un plan dessiné à partir d’OpenStreetMap cadre le quai choisi et simplifie les formes qui l’entourent. Une flèche indique la direction des quais hors cadre. Une fois au quai, l’heure du prochain départ et les autres lignes prennent la place du plan. À bord, un tracé vertical de 16 points relie l’arrêt courant aux sept suivants, avec des repères plus grands pour l’arrêt courant et la descente.
 - Les favoris restent accessibles depuis une fiche de ligne ou d’arrêt et depuis l’accueil. Les quatre onglets ont des libellés lisibles en plus des pictogrammes.
 - Les surfaces et les textes suivent le thème appareil ou le choix de l’utilisateur. Les contrôles essentiels ont une cible de 44 points au minimum et les libellés s’agrandissent avec la taille de police système.

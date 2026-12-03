@@ -10,7 +10,7 @@ import { useFollow } from '../data/follow-state';
 import { wheelchairDetailsKnown } from '../data/navigation';
 import { clock, compactDate, localDeparture, nowSeconds, parisDate } from '../data/time';
 import { Badge, Button, Card, Chip, Empty, Field, Loading, NetworkError, PageTitle, Row, Screen, Section, Type, Warning } from '../ui/components';
-import { stroke, useColors } from '../ui/theme';
+import { routeTone, stroke, useColors } from '../ui/theme';
 import { TransitMap } from '../ui/TransitMap';
 import { useQuery } from './shared';
 
@@ -77,12 +77,14 @@ function Result({ option, preferred, timetable }: { option: Journey; preferred: 
   const [detailed, setDetailed] = useState(preferred);
   const duration = Math.max(1, Math.ceil((option.arrival - option.departure) / 60));
   const connections = Math.max(0, option.boardings - 1);
+  const firstLine = option.legs.find((leg) => leg.kind === 'ride');
+  const tone = firstLine ? routeTone(lineById.get(firstLine.route)?.color, c.dark) : null;
   const walks = option.legs.flatMap((leg, index) => leg.kind === 'walk' && leg.trace?.length
     ? [{ id: String(index), path: leg.trace, color: c.primary }] : []);
   return <Card><View style={styles.result}>
-    <View style={styles.resultTitle}>
-      <View style={styles.grow}><Type kind="heading">{`${duration} min`}</Type>
-        <Type kind="small" muted>{`${clock(option.departure)} → ${clock(option.arrival)}`}</Type></View>
+    <View style={[styles.resultTitle, { backgroundColor: tone?.fill ?? c.turquoise, borderColor: c.border }]}>
+      <View style={styles.grow}><Type kind="title" style={{ color: tone?.ink ?? c.popInk }}>{`${duration} min`}</Type>
+        <Type kind="small" style={{ color: tone?.ink ?? c.popInk }}>{`${clock(option.departure)} → ${clock(option.arrival)}`}</Type></View>
       <Chip tone={preferred ? 'live' : undefined}>{option.boardings === 0 ? 'À pied' : connections ? `${connections} correspondance${connections > 1 ? 's' : ''}` : 'Direct'}</Chip>
     </View>
     <View style={styles.tags}>{option.legs.map((leg, i) => leg.kind === 'ride'
@@ -215,6 +217,6 @@ export function JourneyScreen() {
 const styles = StyleSheet.create({
   fieldGroup: { gap: 7 }, tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   result: { padding: 14, gap: 11 },
-  resultTitle: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  resultTitle: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 13, paddingVertical: 8, borderRadius: 16, borderWidth: stroke.border },
   grow: { flex: 1 },
 });

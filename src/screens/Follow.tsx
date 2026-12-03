@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, AppState, Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, AppState, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
@@ -20,24 +20,15 @@ import { useTransit } from '../data/state';
 import { stationFeatures, stationFrame } from '../data/station-plan';
 import { clock, nowSeconds } from '../data/time';
 import { Badge, Button, IconButton, Loading, Type, Warning } from '../ui/components';
-import { lineColors, stroke, useColors } from '../ui/theme';
+import { lineColors, routeTone, stroke, useColors } from '../ui/theme';
 import { StationPlan } from '../ui/StationPlan';
 import { TransitMap } from '../ui/TransitMap';
+import { BounceIn, useReducedMotion } from '../ui/motion';
 import { useQuery } from './shared';
 
 const headings = { walk: 'À pied', platform: 'À quai', ride: 'À bord' };
 const stageIcons = { walk: Footprints, platform: Clock, ride: TramFront };
 const noParts: WalkPart[] = [];
-
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(true);
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduced);
-    const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
-    return () => listener.remove();
-  }, []);
-  return reduced;
-}
 
 function useJourneyLocation(enabled: boolean) {
   const [pair, setPair] = useState<LocationPair>();
@@ -90,18 +81,6 @@ function useJourneyLocation(enabled: boolean) {
   }, [enabled]));
 
   return { pair, unavailable };
-}
-
-function StageTransition({ identity, reduced, children }: { identity: number; reduced: boolean; children: ReactNode }) {
-  const progress = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    if (reduced) return;
-    progress.setValue(.65);
-    const entrance = Animated.timing(progress, { toValue: 1, duration: 230, useNativeDriver: true });
-    entrance.start();
-    return () => entrance.stop();
-  }, [identity, progress, reduced]);
-  return <Animated.View style={[styles.grow, { opacity: reduced ? 1 : progress }]}>{children}</Animated.View>;
 }
 
 function LiveDot({ color, reduced }: { color: string; reduced: boolean }) {
@@ -178,7 +157,7 @@ function WalkingMode({ leg, pair, reduced, recenter, platformNext }: ModeProps &
         { id: 'walk', path: trace, color: c.primary, width: 9, opacity: .73 },
         { id: 'walk-next', path: step?.trace ?? [], color: c.primary, width: 13 },
       ]} />
-    <View style={[styles.walkSheet, { backgroundColor: c.lavender }]}>
+    <View style={[styles.walkSheet, { backgroundColor: c.lavender, borderColor: c.border }]}>
       <View style={styles.center}>
         <Type kind="title" style={[styles.largeNumber, { color: c.popInk }]}>{`${Math.round(distance)} m`}</Type>
         <Type kind="heading" style={[styles.centerText, { color: c.popInk }]}>{cue}</Type>
@@ -213,6 +192,7 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   const [tick, setTick] = useState(nowSeconds);
   const [showPlan, setShowPlan] = useState(false);
   const line = d.lineById.get(ride.route);
+  const tone = routeTone(line?.color, c.dark);
   const { value: station } = useQuery(() => {
     if (!timetable) return;
     return (async () => {
@@ -264,10 +244,10 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
 
   if (!ready || showPlan) {
     return <>
-      <View style={[styles.planHeader, { backgroundColor: c.coral }]}>
-        <Type kind="heading" style={[styles.centerText, { color: c.popInk }]}>{station?.selected.name ?? ride.from}</Type>
+      <View style={[styles.planHeader, { backgroundColor: tone.fill, borderColor: c.border }]}>
+        <Type kind="heading" style={[styles.centerText, { color: tone.ink }]}>{station?.selected.name ?? ride.from}</Type>
         <View style={styles.inline}><Badge line={line} fallback={ride.route} />
-          <Type kind="small" style={[styles.centerText, styles.waitDirection, { color: c.popInk }]}>{direction}</Type>
+          <Type kind="small" style={[styles.centerText, styles.waitDirection, { color: tone.ink }]}>{direction}</Type>
         </View>
       </View>
       {station ? <StationPlan selected={station.selected} stops={station.bays} features={plan ?? []}
@@ -317,13 +297,13 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   }
   return <View style={styles.waiting}>
     <View style={styles.waitMain}>
-      <View style={[styles.timer, { backgroundColor: c.coral }]}>
-        <Type kind="title" accessibilityRole="header" style={[styles.timerText, { color: c.popInk }]}>
+      <View style={[styles.timer, { backgroundColor: tone.fill, borderColor: c.border }]}>
+        <Type kind="title" accessibilityRole="header" style={[styles.timerText, { color: tone.ink }]}>
           {predicted.skipped ? 'Départ indisponible' : countdown(Math.floor(predicted.time - tick))}
         </Type>
         {!predicted.skipped ? <View style={styles.inline}>
-          {predicted.live ? <LiveDot color={c.popInk} reduced={reduced} /> : null}
-          <Type kind="small" style={{ color: c.popInk }}>{`${predicted.live ? 'Temps réel' : 'Théorique'} · ${clock(predicted.time)}`}</Type>
+          {predicted.live ? <LiveDot color={tone.ink} reduced={reduced} /> : null}
+          <Type kind="small" style={{ color: tone.ink }}>{`${predicted.live ? 'Temps réel' : 'Théorique'} · ${clock(predicted.time)}`}</Type>
         </View> : null}
       </View>
       <View style={styles.inline}><Badge line={line} fallback={ride.route} />
@@ -352,7 +332,8 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   const { session, setRideOverride, goTo } = useFollow();
   const timetable = session?.timetable ?? d.network;
   const line = d.lineById.get(ride.route);
-  const tint = lineColors(line?.color).backgroundColor;
+  const tone = routeTone(line?.color, c.dark);
+  const tint = tone.rail;
   const now = Math.max(d.now, nowSeconds());
   const { value: visits, failed } = useQuery(() => timetable && rideVisits(
     timetable.reader, ride.tripId, ride.boardSeq, ride.alightSeq, ride.epoch, ride.date, d.now, d.live.trip,
@@ -368,12 +349,12 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   }, [session, exit, pair, ride, d.live.vehicle, now, goTo]);
 
   return <>
-    <View style={[styles.rideHead, { backgroundColor: c.lime }]}>
+    <View style={[styles.rideHead, { backgroundColor: tone.fill, borderColor: c.border }]}>
       <Badge line={line} fallback={ride.route} />
-      <View style={styles.grow}><Type kind="heading" style={[styles.centerText, { color: c.popInk }]}>{ride.headsign || ride.to}</Type>
+      <View style={styles.grow}><Type kind="heading" style={[styles.centerText, { color: tone.ink }]}>{ride.headsign || ride.to}</Type>
         <View style={styles.inline}>
-          {progress.live && manual === undefined ? <LiveDot color={c.popInk} reduced={reduced} /> : null}
-          <Type kind="caption" style={{ color: c.popInk }}>{manual !== undefined ? 'Manuel' : progress.live ? 'Direct' : 'Estimé'}</Type>
+          {progress.live && manual === undefined ? <LiveDot color={tone.ink} reduced={reduced} /> : null}
+          <Type kind="caption" style={{ color: tone.ink }}>{manual !== undefined ? 'Manuel' : progress.live ? 'Direct' : 'Estimé'}</Type>
         </View>
       </View>
       {manual === undefined ? <IconButton title="Indiquer l’arrêt suivant" icon={ArrowDown}
@@ -387,32 +368,32 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
         const current = offset === 0;
         const liveStop = current && progress.live && manual === undefined;
         return <View key={visit.seq} style={[styles.visit, current && styles.currentVisit,
-          destination ? { backgroundColor: c.lavender } : current && { backgroundColor: c.sunken }]}>
+          destination ? { backgroundColor: tone.fill } : current && { backgroundColor: tone.soft }]}>
           <View style={styles.rail}>
             {offset > 0 ? <View style={[styles.railLine, styles.railAbove, { backgroundColor: tint }]} /> : null}
             {offset < shown.length - 1 ? <View style={[styles.railLine, styles.railBelow, { backgroundColor: tint }]} /> : null}
             <View style={[styles.railDot, current && styles.currentDot, {
-              borderColor: tint, backgroundColor: destination ? c.popInk : c.surface,
+              borderColor: tint, backgroundColor: destination ? tone.ink : c.surface,
             }]}>
               {liveStop ? <LiveDot color={tint} reduced={reduced} /> : null}
               {current && !liveStop ? <View style={[styles.railCore, { backgroundColor: tint }]} /> : null}
             </View>
           </View>
           <View style={styles.grow}>
-            <Type style={[styles.visitName, destination && styles.destinationName, current && styles.currentName,
-              destination && { color: c.popInk }]}>{visit.name}</Type>
-            {destination || current || visit.skipped ? <Type kind="small" muted={!destination} style={[styles.visitNote, destination && { color: c.popInk }]}>
+            <Type kind="heading" style={[styles.visitName, destination && styles.destinationName, current && styles.currentName,
+              destination && { color: tone.ink }]}>{visit.name}</Type>
+            {destination || current || visit.skipped ? <Type kind="small" muted={!destination} style={[styles.visitNote, destination && { color: tone.ink }]}>
               {visit.skipped ? 'Non desservi' : destination ? 'Descendre ici' : 'Arrêt actuel'}
             </Type> : null}
           </View>
-          {!visit.skipped ? <Type kind="small" muted={!destination} style={[styles.visitTime, destination && { color: c.popInk }]}>{clock(visit.arrival)}</Type> : null}
+          {!visit.skipped ? <Type kind="small" muted={!destination} style={[styles.visitTime, destination && { color: tone.ink }]}>{clock(visit.arrival)}</Type> : null}
         </View>;
       }) : failed || visits ? <Warning text="La liste des arrêts est indisponible." /> : <Loading label="Chargement des arrêts" />}
     </ScrollView>
-    <View style={[styles.rideExit, { backgroundColor: c.lavender }]}>
-      <MapPin size={21} strokeWidth={stroke.activeIcon} color={c.popInk} />
-      <View style={styles.grow}><Type kind="body" style={{ color: c.popInk }}>{ride.to}</Type>
-        {!!remaining && !exit?.skipped ? <Type kind="caption" style={{ color: c.popInk }}>
+    <View style={[styles.rideExit, { backgroundColor: tone.soft, borderColor: tint }]}>
+      <MapPin size={21} strokeWidth={stroke.activeIcon} color={c.ink} />
+      <View style={styles.grow}><Type kind="body">{ride.to}</Type>
+        {!!remaining && !exit?.skipped ? <Type kind="caption">
           {`Descendre dans ${remaining} arrêt${remaining > 1 ? 's' : ''}`}
         </Type> : null}
       </View>
@@ -423,6 +404,7 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
 
 export function FollowScreen() {
   const c = useColors();
+  const { lineById } = useTransit();
   const follow = useFollow();
   const { session } = follow;
   const stages = session ? stagesFor(session.journey) : [];
@@ -431,7 +413,9 @@ export function FollowScreen() {
   const reduced = useReducedMotion();
   const [recenter, setRecenter] = useState(0);
   const Icon = stage ? stageIcons[stage.kind] : Check;
-  const color = stage?.kind === 'walk' ? c.lavender : stage?.kind === 'platform' ? c.coral : c.lime;
+  const tone = stage && stage.kind !== 'walk' ? routeTone(lineById.get(stage.leg.route)?.color, c.dark) : null;
+  const color = stage?.kind === 'walk' ? c.turquoise : tone?.fill ?? c.lime;
+  const modeInk = tone?.ink ?? c.popInk;
   const mode = { pair, reduced, recenter };
 
   return <SafeAreaView style={[styles.screen, { backgroundColor: c.bg }]}>
@@ -442,9 +426,9 @@ export function FollowScreen() {
         else router.replace('/');
       }} />
       <View style={[styles.mode, { backgroundColor: color }]}>
-        <Icon size={18} strokeWidth={stroke.icon} color={c.popInk} />
-        <Type kind="body" style={{ color: c.popInk }}>{stage ? headings[stage.kind] : session ? 'Arrivée' : 'Suivi'}</Type>
-        {stage && session ? <Type kind="caption" style={{ color: c.popInk }}>{session.index + 1}/{stages.length}</Type> : null}
+        <Icon size={18} strokeWidth={stroke.icon} color={modeInk} />
+        <Type kind="body" style={{ color: modeInk }}>{stage ? headings[stage.kind] : session ? 'Arrivée' : 'Suivi'}</Type>
+        {stage && session ? <Type kind="caption" style={{ color: modeInk }}>{session.index + 1}/{stages.length}</Type> : null}
       </View>
       {stage && (unavailable || stage.kind === 'walk') ? <IconButton title={unavailable ? 'Activer la localisation dans les réglages' : 'Recentrer la vue'}
         icon={LocateFixed} onPress={() => unavailable ? void Linking.openSettings() : setRecenter(recenter + 1)} />
@@ -454,12 +438,12 @@ export function FollowScreen() {
       <Type kind="title" style={styles.centerText}>{session ? 'Bien arrivé !' : 'Aucun trajet en cours'}</Type>
       <Button primary icon={session ? Check : ArrowRight} title={session ? 'Terminer le suivi' : 'Choisir un itinéraire'}
         onPress={() => { follow.clear(); router.dismissTo(session ? '/' : '/journey'); }} />
-    </View> : <StageTransition identity={session!.index} reduced={reduced}>
+    </View> : <BounceIn identity={session!.index} reduced={reduced} style={styles.grow}>
       {stage.kind === 'walk' ? <WalkingMode key={session!.index} leg={stage.leg}
         platformNext={stages[session!.index + 1]?.kind === 'platform'} {...mode} />
         : stage.kind === 'platform' ? <PlatformMode key={session!.index} ride={stage.leg} {...mode} />
           : <TransportMode key={session!.index} ride={stage.leg} {...mode} />}
-    </StageTransition>}
+    </BounceIn>}
   </SafeAreaView>;
 }
 
@@ -471,12 +455,12 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   center: { alignItems: 'center', gap: 3 },
   centerText: { textAlign: 'center' },
-  walkSheet: { marginHorizontal: 12, marginTop: 9, padding: 14, borderRadius: 25, gap: 12 },
+  walkSheet: { marginHorizontal: 12, marginTop: 9, padding: 14, borderRadius: 25, borderWidth: stroke.border, gap: 12 },
   largeNumber: { fontSize: 45, letterSpacing: -1.7, fontVariant: ['tabular-nums'] },
   instructions: { maxHeight: 150 },
   actionRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   inline: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8 },
-  planHeader: { alignItems: 'center', gap: 6, marginHorizontal: 13, marginBottom: 8, padding: 11, borderRadius: 20 },
+  planHeader: { alignItems: 'center', gap: 6, marginHorizontal: 13, marginBottom: 8, padding: 11, borderRadius: 20, borderWidth: stroke.border },
   bays: { padding: 11, marginHorizontal: 12, marginTop: 8, borderRadius: 20, gap: 8 },
   bayList: { maxHeight: 190 },
   bayRows: { gap: 6 },
@@ -487,20 +471,20 @@ const styles = StyleSheet.create({
   miniBadge: { paddingHorizontal: 6, paddingVertical: 2, minWidth: 22, alignItems: 'center', borderRadius: 6 },
   waiting: { flex: 1, justifyContent: 'space-between', padding: 16 },
   waitMain: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
-  timer: { width: '100%', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 23, borderRadius: 30, gap: 9 },
+  timer: { width: '100%', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 23, borderRadius: 30, borderWidth: stroke.border, gap: 9 },
   timerText: { fontSize: 61, textAlign: 'center', fontVariant: ['tabular-nums'], letterSpacing: -3 },
   waitDirection: { textAlign: 'center', flexShrink: 1 },
   other: { flexDirection: 'row', alignItems: 'center', gap: 10, width: '100%', padding: 11, borderRadius: 17 },
   dotShell: { width: 20, height: 20, justifyContent: 'center', alignItems: 'center' },
   wave: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
   dot: { width: 11, height: 11, borderRadius: 6 },
-  rideHead: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 12, padding: 10, borderRadius: 20, gap: 8 },
+  rideHead: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 12, padding: 10, borderRadius: 20, borderWidth: stroke.border, gap: 8 },
   timeline: { paddingHorizontal: 12, paddingVertical: 9 },
   visit: { minHeight: 66, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 9, paddingVertical: 9, borderRadius: 18, gap: 12 },
   currentVisit: { minHeight: 88 },
-  visitName: { fontSize: 21, fontWeight: '800', letterSpacing: -.45 },
-  currentName: { fontSize: 30, fontWeight: '900', letterSpacing: -1 },
-  destinationName: { fontSize: 25, fontWeight: '900', letterSpacing: -.65 },
+  visitName: { fontSize: 22, letterSpacing: -.45 },
+  currentName: { fontSize: 31, letterSpacing: -1 },
+  destinationName: { fontSize: 26, letterSpacing: -.65 },
   visitNote: { fontWeight: '800' },
   visitTime: { fontWeight: '700', fontVariant: ['tabular-nums'] },
   rail: { width: 40, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
@@ -510,6 +494,6 @@ const styles = StyleSheet.create({
   railDot: { width: 27, height: 27, borderRadius: 14, borderWidth: 6, alignItems: 'center', justifyContent: 'center' },
   currentDot: { width: 37, height: 37, borderRadius: 19, borderWidth: 7 },
   railCore: { width: 11, height: 11, borderRadius: 6 },
-  rideExit: { flexDirection: 'row', alignItems: 'center', padding: 10, marginHorizontal: 12, borderRadius: 19, gap: 10 },
+  rideExit: { flexDirection: 'row', alignItems: 'center', padding: 10, marginHorizontal: 12, borderRadius: 19, borderWidth: stroke.border, gap: 10 },
   finish: { flex: 1, justifyContent: 'center', padding: 20, gap: 18 },
 });
