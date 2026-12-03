@@ -70,7 +70,8 @@ jobs:
           signed_apk="build/release/Maine-en-route-$RELEASE_TAG-android.apk"
           python3 scripts/apk-signature.py attach "$apk" "release/signature-$RELEASE_TAG.json" "$signed_apk"
           "$apksigner" verify --verbose --print-certs "$signed_apk" | tee build/android-signature.txt
-          grep -Fx "Signer #1 certificate SHA-256 digest: $ANDROID_CERTIFICATE_SHA256" build/android-signature.txt
+          certificate="$(awk '/certificate SHA-256 digest:/ { print $NF }' build/android-signature.txt)"
+          test "$certificate" = "$ANDROID_CERTIFICATE_SHA256"
           config="$(git show "$RELEASE_COMMIT:app.json")"
           package="$(jq -er .expo.android.package <<< "$config")"
           build_number="$(jq -er .expo.android.versionCode <<< "$config")"
