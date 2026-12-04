@@ -16,7 +16,7 @@ const Layout: LiveActivityComponent<BoardActivity> = (props, environment) => {
         <Text modifiers={[font({ size: 20, weight: 'heavy' }), foregroundStyle(accent)]}>{row.line}</Text>
         <Spacer />
         {upcoming.length ? <HStack spacing={9}>{upcoming.map((item, index) =>
-          <VStack key={`${item.time}/${index}`} spacing={1}>
+          <VStack key={`${item.time}/${index}`} alignment="trailing" spacing={1}>
             <HStack spacing={2}>
               <Text modifiers={[font({ size: 16, weight: 'semibold' }), fixedSize({ horizontal: true })]}
                 timerInterval={{ lower: new Date(Math.min(now, props.startsAt) * 1000), upper: new Date(item.time * 1000) }} countsDown />

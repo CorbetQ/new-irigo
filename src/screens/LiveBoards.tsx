@@ -72,7 +72,9 @@ export function LiveBoards() {
               title={line.stopName} subtitle={`Vers ${departureDestination(line.direction).name}`}
               trailing={row ? <View style={styles.times}>{departures?.length ? departures.map((item) =>
                 <View key={item.trip} style={styles.departure}>
-                  <Chip tone={item.live && active && now < active.liveUntil ? 'live' : undefined}>{boardDepartureLabel(item.time, now)}</Chip>
+                  <View>
+                    <Chip tone={item.live && active && now < active.liveUntil ? 'live' : undefined}>{boardDepartureLabel(item.time, now)}</Chip>
+                  </View>
                   {item.via ? <Type kind="caption" muted style={styles.via}>{`via ${item.via}`}</Type> : null}
                 </View>)
                 : <Type kind="caption" muted>{row.covered ? 'Aucun départ' : 'Indisponible'}</Type>}</View> : undefined} />;
