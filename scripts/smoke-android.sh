@@ -7,13 +7,29 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 adb logcat -c
 adb shell am start -W -n "$app/.MainActivity"
 
+scroll_screen() {
+  local width height start end
+  read -r width height < <(adb shell wm size | tail -n 1 | tr -d '\r' | sed -E 's/.* ([0-9]+)x([0-9]+)$/\1 \2/')
+  start=$((height * 72 / 100))
+  end=$((height * 34 / 100))
+  if [[ "$1" == up ]]; then
+    adb shell input swipe "$((width / 2))" "$end" "$((width / 2))" "$start" 430
+  else
+    adb shell input swipe "$((width / 2))" "$start" "$((width / 2))" "$end" 430
+  fi
+}
+
 screen_contains() {
   local expected="$1"
+  local scroll="${2:-}"
   local attempt contents
   for attempt in {1..18}; do
     if adb shell uiautomator dump /sdcard/maine-ui.xml >/dev/null 2>&1 &&
       contents="$(adb shell cat /sdcard/maine-ui.xml)" && [[ "$contents" == *"$expected"* ]]; then
       return 0
+    fi
+    if [[ -n "$scroll" && ( "$attempt" == 4 || "$attempt" == 7 || "$attempt" == 10 ) ]]; then
+      scroll_screen "$scroll"
     fi
     sleep 3
   done
@@ -50,7 +66,8 @@ for node in ET.parse(sys.stdin).iter("node"):
 
 screen_contains 'Chercher un itinéraire'
 adb exec-out screencap -p > build/android-home.png
-open_screen discover 'Arrêt à environ'
+open_screen discover 'Choisir une commune'
+screen_contains 'Arrêt à environ' down
 open_screen map 'Options de la carte'
 adb exec-out screencap -p > build/android-map.png
 tap_label 'Options de la carte'
@@ -83,10 +100,11 @@ screen_contains 'android:id/button1'
 adb shell input keyevent KEYCODE_BACK
 screen_contains 'Arriver avant'
 tap_label 'Arriver avant'
-screen_contains 'Marge avant l’arrivée'
+screen_contains 'Marge avant l’arrivée' down
 adb exec-out screencap -p > build/android-arrive-by.png
+screen_contains 'Dernier retour' up
 tap_label 'Dernier retour'
-screen_contains 'Date de la soirée'
+screen_contains 'Date de la soirée' down
 
 open_screen places 'Mes lieux'
 open_screen 'place?lat=47.471&lon=-0.552' 'Nom de ce lieu'
