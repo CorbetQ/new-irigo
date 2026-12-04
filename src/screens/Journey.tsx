@@ -199,7 +199,9 @@ export function JourneyScreen() {
     reset();
     setMode(next);
     Keyboard.dismiss();
-    if (departure <= nowSeconds() + 60) setDeparture(Math.ceil((nowSeconds() + (next === 'arrive' ? 3600 : 120)) / 60) * 60);
+    const now = nowSeconds();
+    const minimum = next === 'arrive' ? margin * 60 : 60;
+    if (departure <= now + minimum) setDeparture(Math.ceil((now + (next === 'arrive' ? 3600 : 120)) / 60) * 60);
   }
 
   const lastDay = [d.network?.info.end, includeRail ? d.network?.reader.rail?.info.end : undefined].filter(Boolean).sort().at(-1);

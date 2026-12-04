@@ -2,7 +2,7 @@ import { X, Radio } from 'lucide-react-native';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { departureDestination } from '../data/destination';
-import { activeTripRun, getStop, rideVisits } from '../data/network';
+import { activeTripRun, getStop, meters, rideVisits } from '../data/network';
 import { liveVehicles } from '../data/realtime';
 import { useTransit } from '../data/state';
 import { clock } from '../data/time';
@@ -26,11 +26,12 @@ export function VehicleDetails({ vehicle, onClose }: {
       ? await rideVisits(db.reader, vehicle.trip, 0, 100000, run.epoch, run.date, d.now, d.live.trip) : [];
     const matching = visits.filter(({ id, seq }) => vehicle.seq !== undefined ? seq === vehicle.seq : id === vehicle.stop)
       .sort((a, b) => Math.abs(a.arrival - d.now) - Math.abs(b.arrival - d.now))[0];
-    const next = matching && vehicle.status === 1 ? visits.find(({ seq, skipped }) => seq > matching.seq && !skipped)
-      : matching && vehicle.status !== undefined && !matching.skipped ? matching : undefined;
+    const atStop = matching && (vehicle.status === 1 || vehicle.status === undefined && meters(vehicle, matching) <= 40);
+    const next = matching && atStop ? visits.find(({ seq, skipped }) => seq > matching.seq && !skipped)
+      : matching && !matching.skipped && (vehicle.status !== undefined || matching.arrival >= d.now - 30) ? matching : undefined;
     const stop = !next && vehicle.stop && db ? await getStop(db.reader, vehicle.stop) : undefined;
     return { run, next, stop, trip: vehicle.trip };
-  }, [vehicle.trip, vehicle.date, vehicle.stop, vehicle.seq, vehicle.status, d.network, d.now, d.live.trip]);
+  }, [vehicle.trip, vehicle.date, vehicle.stop, vehicle.seq, vehicle.status, vehicle.lat, vehicle.lon, d.network, d.now, d.live.trip]);
   const details = route?.trip === vehicle.trip ? route : undefined;
   const line = details?.run?.route ?? vehicle.route;
   return <Modal visible transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={onClose}>
@@ -45,7 +46,7 @@ export function VehicleDetails({ vehicle, onClose }: {
           </View>
           <IconButton title="Fermer la fiche du véhicule" icon={X} onPress={onClose} />
         </View>
-        {details?.next ? <Type>{`Prochain arrêt · ${details.next.name} · ${clock(details.next.arrival)}`}</Type> :
+        {details?.next ? <Type>{`${vehicle.status === undefined ? 'Prochain arrêt estimé' : 'Prochain arrêt'} · ${details.next.name} · ${clock(details.next.arrival)}`}</Type> :
           details?.stop ? <Type>{`Arrêt indiqué par Irigo · ${details.stop.name}`}</Type> : <Type kind="small" muted>Prochain arrêt indisponible</Type>}
         {vehicle.trip && (details?.run?.date || vehicle.date) ? <OccupancyInfo key={vehicle.trip}
           run={{ trip: vehicle.trip, date: (details?.run?.date ?? vehicle.date)!, route: line }} /> : null}

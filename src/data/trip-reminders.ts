@@ -96,6 +96,7 @@ export function deleteTripPlan(id: string) {
 export function saveTripMap(plan: TripPlan) {
   return serial(async () => {
     const current = await tripPlan(plan.id);
+    if (plan.map && !current) throw new Error('Le trajet a été retiré pendant le téléchargement.');
     const next = { ...plan, reminder: current?.reminder ?? plan.reminder };
     await writeTripPlan(next);
     return next;
