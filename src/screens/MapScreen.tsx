@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { Bookmark, Dices, LocateFixed, MapPin, Radio, SlidersHorizontal, X } from 'lucide-react-native';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { angers, around, groupStops, meters, shapePoints, variants, type Point } from '../data/network';
+import { angers, around, groupStops, lineTitle, meters, shapePoints, variants, type Point } from '../data/network';
 import { lineItineraries } from '../data/itineraries';
 import { isFresh, liveVehicles } from '../data/realtime';
 import { usePlaces } from '../data/places-state';
@@ -111,7 +111,7 @@ export function MapScreen() {
                   subtitle={!isFresh(d.live.vehicle, 'vehicle', d.now) ? 'Positions en direct indisponibles' : undefined}
                   trailing={<Chip pressed={vehiclesOn} onPress={() => setVehiclesOn(!vehiclesOn)}>{vehiclesOn ? 'Activé' : 'Désactivé'}</Chip>} />
                 {vehiclesOn ? <Row divider leading={selectedLine ? <Badge line={selectedLine} /> : undefined}
-                  title={selectedLine?.label || 'Toutes les lignes'} subtitle="Filtrer par ligne"
+                  title={selectedLine ? lineTitle(selectedLine) : 'Toutes les lignes'} subtitle="Filtrer par ligne"
                   onPress={() => setChoosingLine(!choosingLine)} /> : null}
               </Card>
               {vehiclesOn && choosingLine ? <>

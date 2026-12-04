@@ -1,8 +1,8 @@
 import { useLocalSearchParams, router } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { Accessibility, CalendarDays, Clock, MapPin, Route as RouteIcon, Star } from 'lucide-react-native';
-import { angers, departures, getStop, hasDate, isRail, platforms, platformServices, shapePoints, type Departure } from '../data/network';
+import { angers, departures, getStop, hasDate, isRail, lineTitle, platforms, platformServices, shapePoints, type Departure } from '../data/network';
 import { departureDestination, destinationKey } from '../data/destination';
 import { lineItineraries } from '../data/itineraries';
 import { displayLineIds, lineFive, lineFiveDirection, lineFiveDirections } from '../data/line-five';
@@ -20,10 +20,11 @@ import { OccupancySheet } from './Occupancy';
 export function LineDetails() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const d = useTransit();
-  const c = useColors();
+  const { dark } = useColors();
   const reduced = useReducedMotion();
   const line = d.lineById.get(id);
-  const tone = routeTone(line?.color, c.dark);
+  const rail = line?.mode === 2;
+  const tone = routeTone(line?.color, dark);
   const [picked, setPicked] = useState('');
   const [atStop, setAtStop] = useState('');
   const [choosing, setChoosing] = useState(false);
@@ -48,24 +49,23 @@ export function LineDetails() {
   if (id === lineFive) return <Screen details>
     <PageTitle title="Ligne 5" subtitle="Choisir le sens de la boucle AquaVita" back />
     {d.loadError ? <NetworkError /> : !d.network ? <Loading /> : <Card>{lineFiveDirections.map((direction, index) =>
-      <Row key={direction.id} divider={index > 0} title={direction.label} leading={<Badge line={d.lineById.get(direction.id)} fallback={direction.name} />}
+      <Row key={direction.id} divider={index > 0} title={lineTitle(d.lineById.get(direction.id), direction.name)}
+        subtitle={direction.label} leading={<Badge line={d.lineById.get(direction.id)} fallback={direction.name} />}
         onPress={() => linePage(direction.id)} />)}</Card>}
   </Screen>;
   return <Screen details refresh>
-    <PageTitle title={line ? `Ligne ${line.name}` : 'Ligne'} subtitle={line?.category} back
+    <PageTitle title={rail ? line.name : lineTitle(line)} subtitle={rail ? line.label : line?.category} back
       action={line && <IconButton title={starred ? 'Retirer la ligne des favoris' : 'Ajouter la ligne aux favoris'} icon={Star} selected={starred}
         onPress={() => d.toggle('lines', id)} />} />
     {!line ? d.loadError ? <NetworkError /> : d.network ? <Empty title="Cette ligne est indisponible" /> : <Loading /> : <>
-      <BounceIn identity={id} reduced={reduced} style={[styles.lineHero, { backgroundColor: tone.fill, borderColor: c.border }]}>
-        <Badge line={line} />
-        <Type kind="heading" style={[styles.lineTitle, { color: tone.ink }]}>{line.label}</Type>
-      </BounceIn>
-      {itinerary ? <Card>{choosing ? routes?.map((item, index) =>
-        <Row key={item.id} icon={RouteIcon} divider={index > 0} title={item.label} onPress={() => {
-          setPicked(item.id); setAtStop(''); setChoosing(false);
-        }} />) : <Row icon={RouteIcon} title={itinerary.label}
-        subtitle={routes && routes.length > 1 ? 'Choisir une direction' : undefined}
-        onPress={routes && routes.length > 1 ? () => setChoosing(true) : undefined} />}</Card> : null}
+      {itinerary ? <BounceIn identity={id} reduced={reduced}>
+        <Card>{choosing ? routes?.map((item, index) =>
+          <Row key={item.id} icon={RouteIcon} divider={index > 0} title={item.label} onPress={() => {
+            setPicked(item.id); setAtStop(''); setChoosing(false);
+          }} />) : <Row leading={<Badge line={line} />} title={itinerary.label} tint={tone.soft}
+          subtitle={routes && routes.length > 1 ? 'Choisir une direction' : undefined}
+          onPress={routes && routes.length > 1 ? () => setChoosing(true) : undefined} />}</Card>
+      </BounceIn> : null}
       {itinerary ? <>
         <TransitMap center={path?.[Math.floor(path.length / 2)] ?? angers} zoom={12}
           stops={itinerary.stops} vehicles={vehicles} onStop={stopPage}
@@ -149,7 +149,7 @@ export function StopDetails() {
           : `${shown.filter((place) => place.wheelchair === 1).length} quai(s) signalé(s) accessible(s) par Irigo`} /></Card>
       <TransitMap center={shown[0] ?? stop} zoom={16} height={228} stops={shown} onStop={stopPage} />
       {lineIds.length ? <Section title="Lignes avec un prochain départ"><Card>{lineIds.map((route, i) => <Row key={route} divider={i > 0}
-        leading={<Badge line={d.lineById.get(route)} fallback={route} />} title={d.lineById.get(route)?.label || `Ligne ${route}`} onPress={() => linePage(route)} />
+        leading={<Badge line={d.lineById.get(route)} fallback={route} />} title={lineTitle(d.lineById.get(route), route)} onPress={() => linePage(route)} />
       )}</Card></Section> : null}
       {notices.length ? <Section title="Infos trafic">{notices.map((notice) => <NoticeCard key={notice.id} notice={notice} />)}</Section> : null}
       <DepartureOccupancy course={course} onClose={() => setCourse(undefined)} />
@@ -165,6 +165,4 @@ function DepartureOccupancy({ course, onClose }: { course?: Departure; onClose: 
 
 const styles = StyleSheet.create({
   chips: { gap: 8, paddingRight: 4 },
-  lineHero: { gap: 12, padding: 18, borderRadius: 23, borderWidth: 3, alignItems: 'flex-start' },
-  lineTitle: { fontSize: 32, letterSpacing: -1 },
 });

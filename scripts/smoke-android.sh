@@ -85,6 +85,8 @@ open_screen widget-settings 'Arrêt du widget'
 open_screen planned-trips 'Aucun trajet enregistré'
 open_screen outings 'Angers fait le mur'
 adb exec-out screencap -p > build/android-outings.png
+open_screen lignes 'Rechercher une ligne'
+screen_contains 'text="Ligne A"' down
 open_screen line/09 'Écouflant Éventard'
 open_screen line/05a 'AquaVita · Sens A'
 open_screen line/05b 'AquaVita · Sens B'

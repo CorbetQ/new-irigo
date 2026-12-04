@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { Bell, Bookmark, Database, Download, ExternalLink, GraduationCap, History, MapPin, Moon, RadioTower, Sparkles, TramFront } from 'lucide-react-native';
 import { Linking, StyleSheet, Switch, View } from 'react-native';
-import { getStop } from '../data/network';
+import { getStop, lineTitle } from '../data/network';
 import { useTransit } from '../data/state';
 import { Badge, Button, Card, Chip, Empty, PageTitle, Row, Screen, Section, Type } from '../ui/components';
 import { useColors } from '../ui/theme';
@@ -49,7 +49,7 @@ export function Options() {
     </Card>
     <Section title="Mes favoris">
       {favorites.length || stops?.some(Boolean) ? <Card>
-        {favorites.map((line, i) => <Row key={line.id} divider={i > 0} leading={<Badge line={line} />} title={line.label}
+        {favorites.map((line, i) => <Row key={line.id} divider={i > 0} leading={<Badge line={line} />} title={lineTitle(line)}
           trailing={<Chip onPress={() => d.toggle('lines', line.id)}>Retirer</Chip>} />)}
         {stops?.flatMap((stop, i) => stop ? [<Row key={stop.id} divider={i > 0 || favorites.length > 0} icon={MapPin} title={stop.name}
           trailing={<Chip onPress={() => d.toggle('stops', stop.id)}>Retirer</Chip>} />] : [])}

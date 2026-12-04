@@ -7,7 +7,7 @@ import { useLiveBoards } from '../data/live-board-state';
 import { boardDepartureLabel, boardDirections, boardDurations, boardWindows, validBoardTime, weekdays, type BoardLine, type LiveBoard } from '../data/live-board';
 import { departureDestination } from '../data/destination';
 import { exactBoardAlarms, openBoardAlarmSettings } from '../data/native-board';
-import { groupStops, platformServices, platforms, searchStops, type Stop } from '../data/network';
+import { groupStops, lineTitle, platformServices, platforms, searchStops, type Stop } from '../data/network';
 import { createPersonalId } from '../data/personal-store';
 import { useTransit } from '../data/state';
 import { Badge, Button, Card, Chip, Empty, Field, Loading, PageTitle, Row, Screen, Section, Type, Warning } from '../ui/components';
@@ -198,7 +198,8 @@ function BoardEditor({ initial }: { initial?: LiveBoard }) {
           <Field icon={Search} placeholder="Chercher mon arrêt" accessibilityLabel="Chercher mon arrêt" value={search} onChangeText={setSearch} autoFocus />}
         {stop ? variantsFailed ? <Warning text="Les lignes de cet arrêt sont indisponibles." /> : !choices ? <Loading />
           : choices.length ? <Card>{choices.map((line, i) => <Row key={`${line.route}/${line.direction}`} divider={i > 0}
-            leading={<Badge line={lineById.get(line.route)} />} title={line.direction} onPress={() => choose(line)} />)}</Card>
+            leading={<Badge line={lineById.get(line.route)} />} title={lineTitle(lineById.get(line.route), line.name)}
+            subtitle={line.direction} onPress={() => choose(line)} />)}</Card>
           : <Type kind="small" muted>Aucune autre ligne à cet arrêt.</Type>
           : searchFailed ? <Warning text="La recherche d’arrêts a échoué." />
           : query.length >= 2 && results?.query === query ? results.stops.length ? <Card>{results.stops.map((item, i) => <Row key={item.id} divider={i > 0}

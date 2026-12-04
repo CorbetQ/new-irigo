@@ -4,7 +4,7 @@ import { ActivityIndicator, Animated, Pressable, RefreshControl, ScrollView, Sty
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, ChevronRight, CircleAlert, Radio, Star, type LucideIcon } from 'lucide-react-native';
 import { useTransit } from '../data/state';
-import type { Departure, Route } from '../data/network';
+import { lineTitle, type Departure, type Route } from '../data/network';
 import { lineFiveDirection } from '../data/line-five';
 import { departureDestination } from '../data/destination';
 import { clock } from '../data/time';
@@ -163,12 +163,13 @@ export function Departures({ list, now, routes, onStop, onCourse, absolute = fal
   const c = useColors();
   return <Card>{list.map((item, index) => {
     const destination = departureDestination(item.headsign, item.via);
+    const line = routes.get(item.route);
     const minutes = Math.max(0, Math.ceil((item.time - now) / 60));
     const time = !absolute && minutes < 60 ? minutes === 0 ? 'À quai' : `${minutes} min` : clock(item.time);
     return <Row key={`${item.trip}/${item.stop}/${item.time}`} divider={index > 0}
-      leading={<Badge line={routes.get(item.route)} fallback={item.route} />}
-      tint={routeTone(routes.get(item.route)?.color, c.dark).soft}
-      title={destination.name || routes.get(item.route)?.label || 'Départ'} subtitle={item.stopName}
+      leading={<Badge line={line} fallback={item.route} />}
+      tint={routeTone(line?.color, c.dark).soft}
+      title={destination.name || (line ? lineTitle(line) : 'Départ')} subtitle={item.stopName}
       onPress={onCourse && item.date && item.time <= now + 7200 ? () => onCourse(item) : onStop ? () => onStop(item.stop) : undefined}
       trailing={<View style={styles.departure}>
         <Type style={{ fontVariant: ['tabular-nums'] }}>{time}</Type>

@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { ArrowRight, ArrowUpRight, Dices, LocateFixed, MapPin, Search, Star, TramFront, Trees } from 'lucide-react-native';
 import { Image, StyleSheet, View } from 'react-native';
 import { useMemo } from 'react';
-import { angers, around, departures, getStop, groupStops, hasDate, meters, shapePoints, variants } from '../data/network';
+import { angers, around, departures, getStop, groupStops, hasDate, lineTitle, meters, shapePoints, variants } from '../data/network';
 import { isFresh, liveVehicles, noticeState } from '../data/realtime';
 import { useTransit } from '../data/state';
 import { useFollow } from '../data/follow-state';
@@ -99,7 +99,7 @@ export function Home() {
 
     <Section title="Mes favoris" action={<IconButton title="Ajouter des favoris" icon={Star} onPress={() => router.push('/search')} />}>
       {favoriteRoutes.length || favorites?.some(Boolean) ? <Card>
-        {favoriteRoutes.map((line, i) => <Row key={line.id} divider={i > 0} leading={<Badge line={line} />} title={line.label} tint={routeTone(line.color, c.dark).soft}
+        {favoriteRoutes.map((line, i) => <Row key={line.id} divider={i > 0} leading={<Badge line={line} />} title={lineTitle(line)} tint={routeTone(line.color, c.dark).soft}
           subtitle={line.category} onPress={() => linePage(line.id)} />)}
         {favorites?.flatMap((stop, i) => stop ? [<Row key={stop.id} divider={i > 0 || favoriteRoutes.length > 0} icon={MapPin} title={stop.name}
           subtitle="Arrêt favori" onPress={() => stopPage(stop.id)} />] : [])}

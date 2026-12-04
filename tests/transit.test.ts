@@ -9,7 +9,7 @@ import { lineItineraries } from '../src/data/itineraries';
 import { planJourney, scan, type Place } from '../src/data/journey';
 import { journeyMap } from '../src/data/journey-map';
 import { boardActivity, boardDirections, type LiveBoard } from '../src/data/live-board';
-import { connections, departures, getStop, isRail, metadata, platformServices, routes, searchStops, type Connection, type Reader } from '../src/data/network';
+import { connections, departures, getStop, isRail, lineTitle, matchingLines, metadata, platformServices, routes, searchStops, type Connection, type Reader } from '../src/data/network';
 import { decodeFeed, getNotices, isFresh, liveVehicles, noticeState, predictions } from '../src/data/realtime';
 import descriptor from '../src/data/gtfs-realtime-schema.json';
 import { clock, localDeparture, parisDate, serviceDays } from '../src/data/time';
@@ -51,6 +51,25 @@ test('les pictogrammes conservent les textes blancs en ville et les couleurs Iri
   }
   assert.deepEqual(badgeColors('30', 'E6007E', 'FFFFFF'), { backgroundColor: '#FFFFFF', color: '#E6007E', outline: '#E6007E' });
   assert.deepEqual(badgeColors('101', '484F54', 'FFFFFF'), { backgroundColor: '#FFFFFF', color: '#484F54', outline: '#484F54' });
+});
+
+test('les noms courts des lignes Irigo sont affichés et recherchables avec le préfixe Ligne', async () => {
+  const transit = new DatabaseSync('assets/transit.db', { readOnly: true });
+  const rail = new DatabaseSync('assets/ter.db', { readOnly: true });
+  try {
+    const db = reader(transit);
+    db.rail = { reader: reader(rail), info: await metadata(reader(rail)) };
+    const lines = await routes(db);
+    for (const [id, shortName] of [['A', 'A'], ['04', '4'], ['23', 'E23'], ['05a', '5a'], ['05b', '5b']]) {
+      const line = lines.find((line) => line.id === id);
+      assert.equal(lineTitle(line), `Ligne ${shortName}`);
+      assert.equal(matchingLines(lines, `  ligne  ${shortName.toLowerCase()}  `)[0]?.id, id);
+    }
+    assert.ok(matchingLines(lines, 'Beaucouzé').some(({ id }) => id === '04'));
+    const trains = lines.filter(({ mode }) => mode === 2);
+    assert.ok(trains.length > 1);
+    assert.deepEqual(trains.map((line) => lineTitle(line)), trains.map((line) => line.label || line.name));
+  } finally { transit.close(); rail.close(); }
 });
 
 test('la date de service reste celle de la veille après minuit et respecte le changement d’heure', () => {

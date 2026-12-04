@@ -5,6 +5,7 @@ import { AppState, Linking, Platform, StyleSheet, View } from 'react-native';
 import { allowNotifications, notificationsAllowed } from '../data/notifications';
 import { validTrafficRule, type TrafficRule, type TrafficScope } from '../data/preferences';
 import { lineItineraries } from '../data/itineraries';
+import { lineTitle } from '../data/network';
 import { useTransit } from '../data/state';
 import { Badge, Button, Card, Chip, Field, PageTitle, Row, Screen, Section, Type, Warning } from '../ui/components';
 import { LinePicker } from './LinePicker';
@@ -61,18 +62,23 @@ export function TrafficSettings() {
     {prefs.traffic === 'favorites' && !prefs.lines.length && !prefs.stops.length
       ? <Warning text="Tu n’as pas encore de favoris. Les alertes générales restent activées." /> : null}
     {prefs.traffic === 'custom' ? <Section title="Mes créneaux">
-      {rules.map((item, index) => <Card key={index}><Row leading={<Badge line={lineById.get(item.route)} fallback={item.route} />}
-        title={item.direction ? names?.get(`${item.route}/${item.direction}`) ?? 'Direction sélectionnée' : 'Toutes directions'}
-        subtitle={`${item.days.map((day) => days[day - 1]).join(' · ')} · ${item.from === item.to ? 'Toute la journée' : `${item.from}–${item.to}`}`}
-        onPress={() => { setRule(item); setEditing(index); }}
-        trailing={<Chip onPress={() => {
-          setTrafficRules(rules.filter((_, n) => n !== index)); setRule(undefined); setEditing(undefined);
-        }}>Retirer</Chip>} /></Card>)}
+      {rules.map((item, index) => {
+        const line = lineById.get(item.route);
+        const direction = item.direction ? names?.get(`${item.route}/${item.direction}`) ?? 'Direction sélectionnée' : 'Toutes directions';
+        const when = item.from === item.to ? 'Toute la journée' : `${item.from}–${item.to}`;
+        return <Card key={index}><Row leading={<Badge line={line} fallback={item.route} />}
+          title={lineTitle(line, item.route)} subtitle={`${direction}\n${item.days.map((day) => days[day - 1]).join(' · ')} · ${when}`}
+          onPress={() => { setRule(item); setEditing(index); }}
+          trailing={<Chip onPress={() => {
+            setTrafficRules(rules.filter((_, n) => n !== index)); setRule(undefined); setEditing(undefined);
+          }}>Retirer</Chip>} /></Card>;
+      })}
       {!rule && rules.length < 20 ? <Button title="Ajouter un créneau" onPress={() => {
         setEditing(undefined); setRule({ route: '', days: [1, 2, 3, 4, 5], from: '06:00', to: '10:00' });
       }} /> : null}
       {rule ? <>
-        {rule.route ? <Card><Row leading={<Badge line={lineById.get(rule.route)} />} title="Ligne choisie"
+        {rule.route ? <Card><Row leading={<Badge line={lineById.get(rule.route)} fallback={rule.route} />}
+          title={lineTitle(lineById.get(rule.route), rule.route)}
           onPress={() => setRule({ ...rule, route: '', direction: undefined })} /></Card> :
           <LinePicker onPick={(route) => setRule({ ...rule, route, direction: undefined })} />}
         {rule.route ? <>

@@ -1,5 +1,5 @@
 import { category, normalize, type SqlValue } from './gtfs';
-import { lineFive, lineFiveDirections, timetableLine } from './line-five';
+import { lineFive, lineFiveDirection, lineFiveDirections, timetableLine } from './line-five';
 import { compactDate, parisDate, serviceDays } from './time';
 import { predictions, type Feed } from './realtime';
 
@@ -64,6 +64,27 @@ export async function routes(db: Reader) {
     return lineFiveDirections.map(({ id, name, label }) => ({ ...classified, id, name, label }));
   })
     .sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
+}
+
+export function lineTitle(line?: Route, fallback?: string) {
+  if (line?.mode === 2) return line.label || line.name;
+  if (!line && fallback && isRail(fallback)) return 'TER';
+  const name = line?.name || lineFiveDirection(fallback)?.name || fallback;
+  return name ? `Ligne ${name}` : 'Ligne';
+}
+
+export function matchingLines(lines: Route[], query: string) {
+  const term = normalize(query).replace(/\s+/g, ' ');
+  if (!term) return lines;
+  const exact: Route[] = [];
+  const partial: Route[] = [];
+  for (const line of lines) {
+    const name = normalize(line.name);
+    const title = `ligne ${name}`;
+    if (term === name || term === title) exact.push(line);
+    else if (normalize(`${title} ${line.label}`).includes(term)) partial.push(line);
+  }
+  return [...exact, ...partial];
 }
 
 export const getStop = (db: Reader, id: string) => timetableReader(db, id).first<Stop>(`SELECT ${stopFields} FROM stops WHERE id = ?`, [id]);
