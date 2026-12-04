@@ -5,7 +5,7 @@ import { progressFromLocation } from '../src/data/follow-progress';
 import type { Ride } from '../src/data/journey';
 import { journeyLiveCard, journeyLiveExpiry } from '../src/data/journey-live-card';
 import type { Reader } from '../src/data/network';
-import { annualStats, completeTrip, type FollowSession } from '../src/data/personal';
+import { annualStats, completeTrip, splitSavedFollowLines, type FollowSession } from '../src/data/personal';
 import { readPreferences } from '../src/data/preferences';
 import { getNotices, type Feed } from '../src/data/realtime';
 import { localDeparture } from '../src/data/time';
@@ -28,7 +28,7 @@ const session: FollowSession = {
 
 test('les préférences existantes sont conservées et les alertes filtrent les échéances et favoris', () => {
   const prefs = readPreferences('{"theme":"dark","lines":["01C"],"stops":["1FMBL"]}');
-  assert.deepEqual(prefs, { theme: 'dark', lines: ['01C'], stops: ['1FMBL'], traffic: 'off' });
+  assert.deepEqual(prefs, { theme: 'dark', lines: ['01C'], stops: ['1FMBL'], traffic: 'off', showSchoolLines: true });
   const active = [{ start: now - 60, end: now + 200 }];
   const near = [{ start: now + 3600 }];
   const far = [{ start: now - 100, end: now - 10 }, { start: now + 2 * 86_400 }];
@@ -47,6 +47,21 @@ test('les préférences existantes sont conservées et les alertes filtrent les 
   const original = getNotices(feed)[0];
   assert.equal(noticeFingerprint(original), noticeFingerprint({ ...original, id: 'nouvel-id', title: ' AUTRE   LIGNE ' }));
   assert.notEqual(noticeFingerprint(original), noticeFingerprint({ ...original, periods: near.map(({ start }) => ({ start: start + 86_400 })) }));
+});
+
+test('un favori de la 5 se reporte sur les deux sens et le suivi en cours retrouve son sens', async () => {
+  const prefs = readPreferences('{"lines":["05","05a"],"showSchoolLines":false,"traffic":"favorites"}');
+  assert.deepEqual(prefs.lines, ['05a', '05b']);
+  assert.equal(prefs.showSchoolLines, false);
+  const feed: Feed = { header: { timestamp: now }, receivedAt: now, entity: [{
+    id: 'deviation', alert: { informedEntity: [{ routeId: '05' }], headerText: { translation: [{ text: 'Déviation de la 5' }] } },
+  }] };
+  assert.equal(trafficCandidates(feed, { ...prefs, lines: ['05b'] }, now).length, 1);
+  const follow = splitSavedFollowLines({ ...session,
+    journey: { ...session.journey, legs: [{ ...ride, route: '05', headsign: 'Sens B : 5B AquaVita' }] },
+    routeNames: [{ id: '05', name: '5', mode: 3 }],
+  });
+  assert.equal((await journeyLiveCard(follow, undefined, {}, now))?.line, '5b');
 });
 
 test('le tirage porte sur les arrêts distincts et évite le dernier arrêt si possible', () => {

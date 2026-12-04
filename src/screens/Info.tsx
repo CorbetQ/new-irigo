@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { Linking, StyleSheet, View } from 'react-native';
 import { ArrowUpRight, Bell, Construction, Megaphone } from 'lucide-react-native';
 import { isFresh, noticeState, type Notice } from '../data/realtime';
+import { displayLineIds } from '../data/line-five';
 import { getStop } from '../data/network';
 import { useQuery } from './shared';
 import { useTransit } from '../data/state';
@@ -25,7 +26,8 @@ export function NoticeCard({ notice }: { notice: Notice }) {
       </View>
       <View style={styles.grow}><Type>{notice.title}</Type><Type kind="small" muted>{notice.category}</Type></View>
     </View>
-    {notice.routes.length ? <View style={styles.filters}>{notice.routes.map((id) => <Badge key={id} line={lineById.get(id)} fallback={id} />)}</View> : null}
+    {notice.routes.length ? <View style={styles.filters}>{displayLineIds(notice.routes).map((id) =>
+      <Badge key={id} line={lineById.get(id)} fallback={id} />)}</View> : null}
     {notice.general ? <Type kind="small" muted>Ensemble du réseau</Type> : null}
     {notice.stops.length ? <Type kind="small" muted>{stopNames.length ? stopNames.join(' · ') : `${notice.stops.length} quai(s) concerné(s)`}</Type> : null}
     {notice.periods.filter((range) => !range.end || range.end > now).map(({ start, end }, i) => {
@@ -49,11 +51,11 @@ export function Info() {
   const { value: favoriteStops } = useQuery(() => network && favorite && prefs.stops.length
     ? favoritePlatforms(network.reader, prefs.stops) : undefined, [network, favorite, prefs.stops]);
   const fresh = isFresh(live.alert, 'alert', now);
-  const relevantLines = new Set(notices.flatMap((notice) => notice.routes));
+  const relevantLines = new Set(displayLineIds(notices.flatMap((notice) => notice.routes)));
   const selected = notices.filter((item) =>
     (filter === 'Toutes' || item.category === filter) &&
     (!favorite || affectsFavorites(item, { lines: prefs.lines, stops: favoriteStops ?? prefs.stops })) &&
-    (!line || item.general || item.routes.includes(line)));
+    (!line || item.general || displayLineIds(item.routes).includes(line)));
   const active = selected.filter((item) => noticeState(item, now) === 'active');
   const upcoming = selected.filter((item) => noticeState(item, now) === 'upcoming');
   const stamp = live.alert?.header.timestamp;

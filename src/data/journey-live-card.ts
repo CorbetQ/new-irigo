@@ -1,4 +1,5 @@
 import { nextRideStop, ridingPosition, stagesFor, walkingInstructions } from './navigation';
+import { lineFiveHeadsign } from './line-five';
 import { rideVisits, type Reader } from './network';
 import type { FollowSession } from './personal';
 import { predictions, type LiveData } from './realtime';
@@ -43,7 +44,7 @@ export async function journeyLiveCard(session: FollowSession, reader: Reader | u
       detail: step?.title ?? 'Ouvre le suivi pour voir le chemin.' };
   }
   const { leg } = stage;
-  const direction = leg.headsign || leg.to;
+  const direction = lineFiveHeadsign(leg.headsign)?.label ?? (leg.headsign || leg.to);
   const line = session.routeNames.find((item) => item.id === leg.route)?.name ?? leg.route;
   if (stage.kind === 'platform') {
     const departure = predictions(live.trip, now)(leg.tripId, leg.date, leg.boardSeq, leg.boardStop, leg.scheduledDeparture, 'departure');

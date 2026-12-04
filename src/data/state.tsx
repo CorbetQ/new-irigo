@@ -166,6 +166,7 @@ function useDataState() {
     loadError, retryLoad: () => setActive((value) => value + 1),
     now, live, notices, prefs, position, positionState, locate, refresh, refreshing, checkStatic,
     setTheme: (theme: ThemeMode) => setPrefs((old) => ({ ...old, theme })),
+    setShowSchoolLines: (showSchoolLines: boolean) => setPrefs((old) => ({ ...old, showSchoolLines })),
     setTraffic: (traffic: TrafficScope) => setPrefs((old) => ({ ...old, traffic })),
     toggle: (type: 'lines' | 'stops', id: string) => setPrefs((old) => ({
       ...old, [type]: old[type].includes(id) ? old[type].filter((value) => value !== id) : [...old[type], id],

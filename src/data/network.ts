@@ -1,4 +1,5 @@
-import { normalize, type SqlValue } from './gtfs';
+import { category, normalize, type SqlValue } from './gtfs';
+import { lineFive, lineFiveDirections, timetableLine } from './line-five';
 import { compactDate, parisDate, serviceDays } from './time';
 import { predictions, type Feed } from './realtime';
 
@@ -16,6 +17,9 @@ export const angers: Point = { lat: 47.4717, lon: -0.5516 };
 
 const routeFields = 'id, name, label, mode, color, text_color AS textColor, category';
 const stopFields = 'id, code, name, lat, lon, wheelchair';
+const tripLine = `CASE WHEN t.route = '${lineFive}' THEN CASE t.direction
+  ${lineFiveDirections.map(({ direction, id }) => `WHEN ${direction} THEN '${id}'`).join(' ')}
+  ELSE t.route END ELSE t.route END`;
 const terminalName = `coalesce(nullif(trim(t.headsign), ''), (
   SELECT s.name FROM times last JOIN stops s ON s.id = last.stop
   WHERE last.trip = t.id ORDER BY last.seq DESC LIMIT 1
@@ -48,7 +52,12 @@ export async function metadata(db: Reader) {
 export const hasDate = (meta: Metadata, date: string) => date >= meta.start && date <= meta.end;
 
 export async function routes(db: Reader) {
-  return (await db.all<Route>(`SELECT ${routeFields} FROM routes`))
+  const lines = await db.all<Route>(`SELECT ${routeFields} FROM routes`);
+  return lines.flatMap((line): Route[] => {
+    const classified = { ...line, category: category(line.name, line.mode) };
+    if (line.id !== lineFive) return [classified];
+    return lineFiveDirections.map(({ id, name, label }) => ({ ...classified, id, name, label }));
+  })
     .sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
 }
 
@@ -88,11 +97,11 @@ export async function platforms(db: Reader, stop: Stop) {
 export async function platformServices(db: Reader, ids: string[]) {
   if (!ids.length) return [];
   return db.all<{ stop: string; route: string; terminus: string | null }>(`
-    SELECT x.stop, t.route, ${terminalName} AS terminus FROM times x JOIN trips t ON t.id = x.trip
+    SELECT x.stop, ${tripLine} AS route, ${terminalName} AS terminus FROM times x JOIN trips t ON t.id = x.trip
     WHERE x.stop IN (${ids.map(() => '?').join(',')}) AND x.pickup = 0
       AND EXISTS (SELECT 1 FROM times next WHERE next.trip = x.trip AND next.seq > x.seq)
-    GROUP BY x.stop, t.route, terminus
-    ORDER BY count(*) DESC, t.route, terminus
+    GROUP BY x.stop, ${tripLine}, terminus
+    ORDER BY count(*) DESC, route, terminus
   `, ids);
 }
 
@@ -113,20 +122,21 @@ export async function departures(
   direction?: string, include?: (departure: Departure) => boolean,
 ) {
   if (!ids.length || !hasDate(meta, compactDate(parisDate(at)))) return [];
+  const service = timetableLine(line);
   const predict = predictions(live, referenceNow);
   const end = at + hours * 3600;
   const days = serviceDays(at, end, +meta.maxTime).filter((day) => hasDate(meta, day.date));
   const records = await Promise.all(days.map(async ({ date, weekday, epoch }) => {
     const rows = await db.all<{ trip: string; seq: number; stop: string; stopName: string; route: string; headsign: string; departure: number; via: string | null }>(`
       ${dayServices}
-      SELECT x.trip, x.seq, x.stop, s.name AS stopName, t.route, ${terminalName} AS headsign, x.departure,
+      SELECT x.trip, x.seq, x.stop, s.name AS stopName, ${tripLine} AS route, ${terminalName} AS headsign, x.departure,
         CASE WHEN t.route = '09' THEN ${lineNineVia} END AS via
       FROM times x JOIN trips t ON t.id = x.trip JOIN stops s ON s.id = x.stop JOIN active a ON a.service = t.service
       WHERE x.stop IN (${ids.map(() => '?').join(',')}) AND x.departure BETWEEN ? AND ?
         AND x.pickup = 0 AND EXISTS (SELECT 1 FROM times next WHERE next.trip = x.trip AND next.seq > x.seq)
-        AND (? IS NULL OR t.route = ?) AND (? IS NULL OR ${terminalName} = ?)
+        AND (? IS NULL OR t.route = ?) AND (? IS NULL OR t.direction = ?) AND (? IS NULL OR ${terminalName} = ?)
     `, [date, date, weekday, date, date, ...ids, at - epoch - (live ? 3600 : 0), end - epoch,
-      line ?? null, line ?? null, direction ?? null, direction ?? null]);
+      service.route, service.route, service.direction, service.direction, direction ?? null, direction ?? null]);
     return rows.flatMap((row) => {
       const result = predict(row.trip, date, row.seq, row.stop, epoch + row.departure, 'departure');
       return !result.skipped && result.time >= at && result.time <= end ? [{ ...row, ...result }] : [];
@@ -150,7 +160,7 @@ export async function connections(db: Reader, meta: Metadata, at: number, end: n
       pickup: number; dropoff: number; route: string; headsign: string; vehicleAccess: number; fromAccess: number; toAccess: number;
     }>(`
       ${dayServices}
-      SELECT x.trip, x.seq, x.stop AS "from", y.stop AS "to", y.seq AS nextSeq, x.departure, y.arrival, x.pickup, y.dropoff, t.route, t.headsign,
+      SELECT x.trip, x.seq, x.stop AS "from", y.stop AS "to", y.seq AS nextSeq, x.departure, y.arrival, x.pickup, y.dropoff, ${tripLine} AS route, t.headsign,
         t.wheelchair AS vehicleAccess, start.wheelchair AS fromAccess, finish.wheelchair AS toAccess
       FROM times x JOIN trips t ON t.id = x.trip JOIN active a ON a.service = t.service
         JOIN times y ON y.trip = x.trip AND y.seq = (SELECT min(n.seq) FROM times n WHERE n.trip = x.trip AND n.seq > x.seq)
@@ -195,10 +205,11 @@ export async function rideVisits(
 export type Variant = { shape: string | null; direction: number | null; headsign: string; trip: string; count: number };
 
 export async function variants(db: Reader, id: string) {
+  const { route, direction } = timetableLine(id);
   return db.all<Variant>(`
     SELECT shape, direction, headsign, min(id) AS trip, count(*) AS count
-    FROM trips WHERE route = ? GROUP BY direction, shape, headsign ORDER BY direction, count DESC, headsign
-  `, [id]);
+    FROM trips WHERE route = ? AND (? IS NULL OR direction = ?) GROUP BY direction, shape, headsign ORDER BY direction, count DESC, headsign
+  `, [route, direction, direction]);
 }
 
 export async function variantStops(db: Reader, trip: string) {

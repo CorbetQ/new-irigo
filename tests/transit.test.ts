@@ -8,9 +8,9 @@ import { departureDestination } from '../src/data/destination';
 import { lineItineraries } from '../src/data/itineraries';
 import { planJourney, scan, type Place } from '../src/data/journey';
 import { journeyMap } from '../src/data/journey-map';
-import { boardActivity, type LiveBoard } from '../src/data/live-board';
-import { departures, metadata, platformServices, routes, searchStops, type Connection, type Reader } from '../src/data/network';
-import { decodeFeed, getNotices, isFresh, noticeState, predictions } from '../src/data/realtime';
+import { boardActivity, boardDirections, type LiveBoard } from '../src/data/live-board';
+import { connections, departures, metadata, platformServices, routes, searchStops, type Connection, type Reader } from '../src/data/network';
+import { decodeFeed, getNotices, isFresh, liveVehicles, noticeState, predictions } from '../src/data/realtime';
 import descriptor from '../src/data/gtfs-realtime-schema.json';
 import { clock, localDeparture, parisDate, serviceDays } from '../src/data/time';
 import { cityBackdropFeatures, stationFeatures, stationFrame } from '../src/data/station-plan';
@@ -32,11 +32,25 @@ test('CSV GTFS, horaires étendus et classement officiel', () => {
   assert.throws(() => seconds('24:67:30'));
   assert.equal(category('A', 0), 'Tramway');
   assert.equal(category('4', 3), 'Lignes majeures');
+  assert.equal(category('5a', 3), 'Lignes de proximité');
   assert.equal(category('12', 3), 'Lignes de proximité');
   assert.equal(category('E25', 3), 'Lignes express');
   assert.equal(category('42', 3), 'Lignes suburbaines');
   assert.equal(category('N2', 3), 'Lignes de nuit');
-  assert.equal(category('301', 3), 'Lignes spéciales');
+  assert.equal(category('101', 3), 'Lignes scolaires');
+  assert.equal(category('301', 3), 'Lignes scolaires');
+  assert.equal(category('SCO', 3), 'Lignes spéciales');
+});
+
+test('les pictogrammes conservent les textes blancs en ville et les couleurs Irigo sur fond blanc', () => {
+  for (const [name, shade] of [['A', 'E40327'], ['3', 'F18800'], ['4', '009FE1'], ['9', 'E94F36'], ['E21', '94C11F']]) {
+    assert.deepEqual(badgeColors(name, shade, '000000', true), { backgroundColor: `#${shade}`, color: '#FFFFFF' });
+  }
+  for (const name of ['5a', '5b']) {
+    assert.deepEqual(badgeColors(name, 'FFDD00', 'FFFFFF'), { backgroundColor: '#FFDD00', color: '#0D1537' });
+  }
+  assert.deepEqual(badgeColors('30', 'E6007E', 'FFFFFF'), { backgroundColor: '#FFFFFF', color: '#E6007E', outline: '#E6007E' });
+  assert.deepEqual(badgeColors('101', '484F54', 'FFFFFF'), { backgroundColor: '#FFFFFF', color: '#484F54', outline: '#484F54' });
 });
 
 test('la date de service reste celle de la veille après minuit et respecte le changement d’heure', () => {
@@ -124,12 +138,12 @@ test('les calendriers appliquent les exceptions et le quai réapparaît le jour 
   const db = new DatabaseSync(':memory:');
   db.exec(`
     CREATE TABLE stops(id, name);
-    CREATE TABLE trips(id, route, headsign, service);
+    CREATE TABLE trips(id, route, headsign, service, direction);
     CREATE TABLE times(trip, seq, stop, departure, pickup);
     CREATE TABLE dates(date, service, active);
     CREATE TABLE calendar(service, start, end, days);
     INSERT INTO stops VALUES ('A','Départ'),('B','Terminus');
-    INSERT INTO trips VALUES ('night','N1','Terminus','added'),('regular','N1','Terminus','cancelled');
+    INSERT INTO trips VALUES ('night','N1','Terminus','added',0),('regular','N1','Terminus','cancelled',0);
     INSERT INTO dates VALUES ('20261203','added',1),('20261203','cancelled',0);
     INSERT INTO calendar VALUES ('cancelled','20261203','20261208','1111111');
     INSERT INTO times VALUES ('night',1,'A',87750,0),('night',2,'B',88000,0),
@@ -154,13 +168,10 @@ test('les bases embarquées donnent des départs et un itinéraire sur le résea
     const time = localDeparture(date, '12:15');
     const allRoutes = await routes(db);
     assert.deepEqual(allRoutes.filter((r) => r.mode === 0).map((r) => r.name), ['A', 'B', 'C']);
+    assert.equal(allRoutes.find((r) => r.id === '101')?.category, 'Lignes scolaires');
     for (const route of allRoutes) {
-      const badge = badgeColors(route.name, route.color, route.textColor, true);
-      const largeBadge = badgeColors(route.name, route.color, route.textColor);
       const day = routeTone(route.color);
       const night = routeTone(route.color, true);
-      assert.ok(contrast(badge.backgroundColor, badge.color) >= 4.5);
-      assert.ok(contrast(largeBadge.backgroundColor, largeBadge.color) >= 3);
       assert.ok(contrast(day.fill, day.ink) >= 4.5 && contrast(day.soft, '#150B24') >= 4.5 && contrast(night.soft, '#FFF8EC') >= 4.5);
     }
     assert.equal(new Set(allRoutes.filter((r) => r.mode === 0).map((r) => routeTone(r.color).fill)).size, 3);
@@ -211,6 +222,51 @@ test('les bases embarquées donnent des départs et un itinéraire sur le résea
       { name: 'Quai Ligny', lat: 47.47069, lon: -.55683 }, time, time);
     assert.ok(offline.some((option) => option.legs.some((leg) => leg.kind === 'walk' && (leg.trace?.length ?? 0) > 5)));
   } finally { transit.close(); graph.close(); }
+});
+
+test('la 5a et la 5b ont des itinéraires et départs distincts, y compris dans les tableaux existants', async () => {
+  const transit = new DatabaseSync('assets/transit.db', { readOnly: true });
+  try {
+    const db = reader(transit);
+    const info = await metadata(db);
+    const start = parisDate(localDeparture(info.start.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'), '12:00'));
+    const weekday = start.dayOfWeek > 5 ? start.add({ days: 8 - start.dayOfWeek }) : start;
+    const now = localDeparture(weekday.toString(), '08:00');
+    const ids = ['05a', '05b'];
+    const lines = (await routes(db)).filter(({ id }) => id.startsWith('05'));
+    assert.deepEqual(lines.map(({ id, name }) => [id, name]), [['05a', '5a'], ['05b', '5b']]);
+    const parts = await Promise.all(ids.map((id) => lineItineraries(db, id)));
+    const tripIds = parts.map((items) => new Set(items.flatMap(({ tripIds }) => [...tripIds])));
+    assert.ok(tripIds.every((set) => set.size > 0) && [...tripIds[0]].every((id) => !tripIds[1].has(id)));
+    const orders = parts.map((items) => items[0].patterns[0].stops.map(({ name }) => name)
+      .filter((name) => name === 'Europe' || name === 'Le Quai'));
+    assert.deepEqual(orders, [['Europe', 'Le Quai'], ['Le Quai', 'Europe']]);
+
+    const aqua = (await searchStops(db, 'AquaVita')).filter((stop) => stop.name === 'AquaVita').map(({ id }) => id);
+    const services = await platformServices(db, aqua);
+    assert.deepEqual(boardDirections(services).filter((choice) => ids.includes(choice.route)).map(({ route, direction }) =>
+      [route, direction]).sort(), [['05a', 'AquaVita · Sens A'], ['05b', 'AquaVita · Sens B']]);
+    const schedules = await Promise.all(ids.map((id) => departures(db, info, aqua, now, undefined, id, 4, 12)));
+    assert.ok(schedules.every((list, i) => list.length && list.every(({ route, trip }) => route === ids[i] && tripIds[i].has(trip))));
+    const allFive = await departures(db, info, aqua, now, undefined, '05', 4, 40);
+    assert.deepEqual([...new Set(allFive.map(({ route }) => route))].sort(), ids);
+    const timetable = await connections(db, info, now, now + 3600, undefined, now);
+    assert.deepEqual([...new Set(timetable.filter(({ route }) => route.startsWith('05')).map(({ route }) => route))].sort(), ids);
+
+    const legacy: LiveBoard = {
+      id: 'a'.repeat(32), title: 'AquaVita', time: '08:00', days: [1, 2, 3, 4, 5], duration: 60, enabled: true, updatedAt: now,
+      lines: [{ route: '05', name: '5', stops: aqua, stopName: 'AquaVita', direction: 'Sens B : 5B Aquavita' }],
+    };
+    const board = await boardActivity(db, info, legacy, { key: 'test', boardId: legacy.id, title: legacy.title,
+      startsAt: now, endsAt: now + 3600 }, now);
+    assert.equal(board.rows[0].line, '5b');
+    assert.ok(board.rows[0].departures.length && board.rows[0].departures.every(({ trip }) => tripIds[1].has(trip)));
+    const vehicles = { header: { timestamp: now }, receivedAt: now, entity: schedules.map((list, index) => ({
+      id: String(index),
+      vehicle: { trip: { routeId: '05', tripId: list[0].trip }, position: { latitude: 47.487, longitude: -.564 } },
+    })) };
+    assert.deepEqual(liveVehicles(vehicles, now, '05b', tripIds[1]).map(({ id, route }) => [id, route]), [['1', '05b']]);
+  } finally { transit.close(); }
 });
 
 test('les passages de la 9 restent sur leur direction et les branches gardent leurs propres départs', async () => {

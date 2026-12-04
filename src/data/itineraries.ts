@@ -1,5 +1,6 @@
 import { departureDestination } from './destination';
 import { normalize } from './gtfs';
+import { timetableLine } from './line-five';
 import type { Reader, Stop } from './network';
 
 type Pattern = {
@@ -57,17 +58,20 @@ function servedStops(patterns: Pattern[]) {
 }
 
 export async function lineItineraries(db: Reader, route: string): Promise<LineItinerary[]> {
+  const service = timetableLine(route);
+  const bindings = [service.route, service.direction, service.direction];
   const [trips, stops, line] = await Promise.all([
     db.all<Omit<Pattern, 'stops' | 'tripIds'> & { stops: string }>(`
       SELECT t.id AS trip, t.headsign, t.direction, t.shape,
         (SELECT group_concat(stop, char(31)) FROM (SELECT stop FROM times WHERE trip = t.id ORDER BY seq)) AS stops
-      FROM trips t WHERE t.route = ? ORDER BY t.id
-    `, [route]),
+      FROM trips t WHERE t.route = ? AND (? IS NULL OR t.direction = ?) ORDER BY t.id
+    `, bindings),
     db.all<Stop>(`
       SELECT DISTINCT s.id, s.code, s.name, s.lat, s.lon, s.wheelchair
-      FROM trips t JOIN times x ON x.trip = t.id JOIN stops s ON s.id = x.stop WHERE t.route = ?
-    `, [route]),
-    db.first<{ label: string }>('SELECT label FROM routes WHERE id = ?', [route]),
+      FROM trips t JOIN times x ON x.trip = t.id JOIN stops s ON s.id = x.stop
+      WHERE t.route = ? AND (? IS NULL OR t.direction = ?)
+    `, bindings),
+    db.first<{ label: string }>('SELECT label FROM routes WHERE id = ?', [service.route]),
   ]);
   const branches = (line?.label ?? '').split(/\s+-\s+/).filter((end) => end.includes('/')).map((end) => end.split('/').map(words));
   const byStop = new Map(stops.map((stop) => [stop.id, stop]));

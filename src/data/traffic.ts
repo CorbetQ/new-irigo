@@ -1,10 +1,14 @@
 import { getStop, platforms, type Reader } from './network';
+import { displayLineIds } from './line-five';
 import { getNotices, isFresh, noticeState, type Feed, type Notice } from './realtime';
 import type { Preferences } from './preferences';
 import { parisDate } from './time';
 
-export const affectsFavorites = (notice: Notice, prefs: Pick<Preferences, 'lines' | 'stops'>) =>
-  notice.general || notice.routes.some((id) => prefs.lines.includes(id)) || notice.stops.some((id) => prefs.stops.includes(id));
+export function affectsFavorites(notice: Notice, prefs: Pick<Preferences, 'lines' | 'stops'>) {
+  const lines = displayLineIds(prefs.lines);
+  return notice.general || displayLineIds(notice.routes).some((id) => lines.includes(id)) ||
+    notice.stops.some((id) => prefs.stops.includes(id));
+}
 
 export async function favoritePlatforms(reader: Reader, ids: string[]) {
   const grouped = await Promise.all(ids.map(async (id) => {

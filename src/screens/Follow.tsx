@@ -9,6 +9,7 @@ import {
 } from 'lucide-react-native';
 import { useFollow } from '../data/follow-state';
 import { transferFootsteps, type Ride, type Walk, type WalkPart } from '../data/journey';
+import { lineFiveHeadsign } from '../data/line-five';
 import {
   atSelectedPlatform, descentConfirmed, nextRideStop, observeRide, path, reachedOnFoot, reliableFix, ridingConfirmed, ridingPosition,
   sharedPlatformDeparture, stagesFor, stopWindow, walkingAdvance, walkingFrame, walkingInstructions,
@@ -214,7 +215,8 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
       return { selected: { ...selected, direction }, bays: signed };
     })();
   }, [timetable, ride.boardStop, ride.headsign, ride.route, ride.tripId]);
-  const direction = station?.selected.direction || ride.headsign.trim() || 'Direction non renseignée';
+  const headsign = station?.selected.direction || ride.headsign.trim() || 'Direction non renseignée';
+  const direction = lineFiveHeadsign(headsign)?.label ?? headsign;
   const { value: plan, failed: planFailed } = useQuery(() => station && d.walking
     ? stationFeatures(d.walking, stationFrame(station.selected, station.bays)) : undefined, [station, d.walking]);
   const now = Math.max(d.now, nowSeconds());
@@ -273,7 +275,7 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
             return <View key={bay.id} style={[styles.bay, { backgroundColor: selected ? c.lime : c.sunken }]}>
               <View style={styles.bayHead}>
                 <Type kind="small" style={[styles.bayLabel, selected && { color: c.popInk, fontWeight: '800' }]}>
-                  {bay.direction}
+                  {lineFiveHeadsign(bay.direction)?.label ?? bay.direction}
                 </Type>
                 <View style={styles.bayRoutes}>{badges(matching)}</View>
                 {selected ? <MapPin size={17} strokeWidth={stroke.activeIcon} color={c.popInk} /> : null}
@@ -356,7 +358,9 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   return <>
     <View style={[styles.rideHead, { backgroundColor: tone.fill, borderColor: c.border }]}>
       <Badge line={line} fallback={ride.route} />
-      <View style={styles.grow}><Type kind="heading" style={[styles.centerText, { color: tone.ink }]}>{ride.headsign || ride.to}</Type>
+      <View style={styles.grow}><Type kind="heading" style={[styles.centerText, { color: tone.ink }]}>
+        {lineFiveHeadsign(ride.headsign)?.label ?? (ride.headsign || ride.to)}
+      </Type>
         <View style={styles.inline}>
           {progress.live && manual === undefined ? <LiveDot color={tone.ink} reduced={reduced} /> : null}
           <Type kind="caption" style={{ color: tone.ink }}>{manual !== undefined ? 'Manuel' : progress.live ? 'Direct' : 'Estimé'}</Type>

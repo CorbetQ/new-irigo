@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MapPin, Search as SearchIcon } from 'lucide-react-native';
-import { normalize } from '../data/gtfs';
+import { normalize, schoolLines } from '../data/gtfs';
 import { groupStops, searchStops } from '../data/network';
 import { useTransit } from '../data/state';
 import { Badge, Card, Empty, Field, PageTitle, Row, Screen, Section } from '../ui/components';
@@ -8,10 +8,11 @@ import { linePage, stopPage, useQuery } from './shared';
 
 export function Search() {
   const [query, setQuery] = useState('');
-  const { network, lines } = useTransit();
+  const { network, lines, prefs } = useTransit();
   const match = normalize(query);
   const { value: stops } = useQuery(() => network && searchStops(network.reader, query), [network, query]);
-  const results = match ? lines.filter((line) => normalize(`${line.name} ${line.label}`).includes(match)).slice(0, 10) : [];
+  const results = match ? lines.filter((line) => (prefs.showSchoolLines || line.category !== schoolLines) &&
+    normalize(`${line.name} ${line.label}`).includes(match)).slice(0, 10) : [];
   return <Screen details>
     <PageTitle title="Rechercher" back />
     <Field icon={SearchIcon} value={query} onChangeText={setQuery} placeholder="Nom d’arrêt ou numéro de ligne" accessibilityLabel="Nom d’arrêt ou numéro de ligne" autoFocus />

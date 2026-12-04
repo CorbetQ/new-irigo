@@ -1,4 +1,5 @@
 import type { Journey, Place } from './journey';
+import { lineFive, lineFiveHeadsign } from './line-five';
 import type { RideObservation } from './navigation';
 import type { Point } from './network';
 import { parisDate, parisHour } from './time';
@@ -34,6 +35,21 @@ export type FollowSession = {
   platformReady: boolean;
   liveMode: 'off' | 'screen' | 'background';
 };
+
+export function splitSavedFollowLines(session: FollowSession): FollowSession {
+  const directions = new Map<string, TripRoute>();
+  const legs = session.journey.legs.map((leg) => {
+    if (leg.kind !== 'ride' || leg.route !== lineFive) return leg;
+    const direction = lineFiveHeadsign(leg.headsign);
+    if (!direction) return leg;
+    directions.set(direction.id, { id: direction.id, name: direction.name, mode: 3 });
+    return { ...leg, route: direction.id };
+  });
+  return directions.size ? {
+    ...session, journey: { ...session.journey, legs },
+    routeNames: [...session.routeNames.filter(({ id }) => !directions.has(id)), ...directions.values()],
+  } : session;
+}
 
 export function isPoint(value: unknown): value is Point {
   if (!value || typeof value !== 'object') return false;

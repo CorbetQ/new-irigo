@@ -46,7 +46,7 @@ export async function discoveries(db: Reader): Promise<Discovery[]> {
   const stops = await db.all<Stop>(`
     SELECT s.id, s.code, s.name, s.lat, s.lon, s.wheelchair FROM stops s WHERE EXISTS (
       SELECT 1 FROM times x JOIN trips t ON t.id = x.trip JOIN routes r ON r.id = t.route
-      WHERE x.stop = s.id AND x.pickup = 0 AND r.category <> 'Lignes spéciales'
+      WHERE x.stop = s.id AND x.pickup = 0 AND r.category NOT IN ('Lignes spéciales', 'Lignes scolaires')
         AND EXISTS (SELECT 1 FROM times next WHERE next.trip = x.trip AND next.seq > x.seq)
     ) ORDER BY s.id
   `);

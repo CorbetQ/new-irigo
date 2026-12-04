@@ -1,10 +1,11 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { Bell, Bookmark, Database, Download, ExternalLink, History, MapPin, Moon, RadioTower, Sparkles, TramFront } from 'lucide-react-native';
-import { Linking, StyleSheet, View } from 'react-native';
+import { Bell, Bookmark, Database, Download, ExternalLink, GraduationCap, History, MapPin, Moon, RadioTower, Sparkles, TramFront } from 'lucide-react-native';
+import { Linking, StyleSheet, Switch, View } from 'react-native';
 import { getStop } from '../data/network';
 import { useTransit } from '../data/state';
 import { Badge, Button, Card, Chip, Empty, PageTitle, Row, Screen, Section, Type } from '../ui/components';
+import { useColors } from '../ui/theme';
 import { useQuery } from './shared';
 
 const dateLabel = (date: string) => `${date.slice(6, 8)}/${date.slice(4, 6)}/${date.slice(0, 4)}`;
@@ -12,6 +13,7 @@ const open = (url: string) => void Linking.openURL(url).catch(() => {});
 
 export function Options() {
   const d = useTransit();
+  const c = useColors();
   const version = Constants.expoConfig?.version;
   const snapshot = d.network?.info;
   const favorites = d.lines.filter((line) => d.prefs.lines.includes(line.id));
@@ -26,6 +28,9 @@ export function Options() {
           <Chip key={id} pressed={d.prefs.theme === id} onPress={() => d.setTheme(id)}>{label}</Chip>
         )}
       </View>
+      <Row divider icon={GraduationCap} title="Afficher les lignes scolaires" subtitle="Dans le catalogue et la recherche"
+        trailing={<Switch accessibilityLabel="Afficher les lignes scolaires" value={d.prefs.showSchoolLines}
+          trackColor={{ false: c.sunken, true: c.primary }} onValueChange={d.setShowSchoolLines} />} />
     </Card></Section>
     <Section title="Mes trajets"><Card>
       <Row icon={History} title="Historique des trajets" onPress={() => router.push('/trips')} />

@@ -1,6 +1,6 @@
 import * as SQLite from 'expo-sqlite';
-import { validBoard, type LiveBoard } from './live-board';
-import { completeTrip, isPoint, type CompletedTrip, type FollowSession, type SavedPlace } from './personal';
+import { splitSavedBoardLine, validBoard, type LiveBoard } from './live-board';
+import { completeTrip, isPoint, splitSavedFollowLines, type CompletedTrip, type FollowSession, type SavedPlace } from './personal';
 import { stagesFor } from './navigation';
 import { nowSeconds } from './time';
 
@@ -72,11 +72,15 @@ export const deletePlace = (id: string) => transaction((db) => db.runAsync('DELE
 
 export async function readLiveBoards() {
   return (await (await database()).getAllAsync<{ body: string }>('SELECT body FROM live_boards ORDER BY rowid'))
-    .map((row) => JSON.parse(row.body) as LiveBoard);
+    .map(({ body }) => {
+      const board = JSON.parse(body) as LiveBoard;
+      return { ...board, lines: board.lines.map(splitSavedBoardLine) };
+    });
 }
 
 export function writeLiveBoard(board: LiveBoard) {
-  const normalized = { ...board, title: board.title.trim(), days: [...new Set(board.days)].sort((a, b) => a - b) };
+  const normalized = { ...board, title: board.title.trim(), days: [...new Set(board.days)].sort((a, b) => a - b),
+    lines: board.lines.map(splitSavedBoardLine) };
   if (!validBoard(normalized)) throw new Error('Tableau Live incomplet');
   return transaction((db) => db.runAsync(`INSERT INTO live_boards (id, body) VALUES (?, ?)
     ON CONFLICT(id) DO UPDATE SET body=excluded.body`, [board.id, JSON.stringify(normalized)]));
@@ -96,7 +100,8 @@ export async function completedTrip(id: string) {
 export const deleteHistory = () => transaction((db) => db.runAsync('DELETE FROM completed_trips'));
 
 async function getFollow(db: SQLite.SQLiteDatabase) {
-  return body<FollowSession>(await db.getFirstAsync<{ body: string }>('SELECT body FROM active_follow WHERE slot=1'));
+  const session = body<FollowSession>(await db.getFirstAsync<{ body: string }>('SELECT body FROM active_follow WHERE slot=1'));
+  return session ? splitSavedFollowLines(session) : null;
 }
 
 export const activeFollow = async () => getFollow(await database());

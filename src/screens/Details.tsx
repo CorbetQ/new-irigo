@@ -5,6 +5,7 @@ import { Accessibility, CalendarDays, MapPin, Route as RouteIcon, Star } from 'l
 import { angers, departures, getStop, hasDate, platforms, platformServices, shapePoints } from '../data/network';
 import { departureDestination, destinationKey } from '../data/destination';
 import { lineItineraries } from '../data/itineraries';
+import { displayLineIds, lineFive, lineFiveDirection, lineFiveDirections } from '../data/line-five';
 import { liveVehicles, noticeState } from '../data/realtime';
 import { useTransit } from '../data/state';
 import { compactDate, parisDate } from '../data/time';
@@ -25,7 +26,8 @@ export function LineDetails() {
   const [picked, setPicked] = useState('');
   const [atStop, setAtStop] = useState('');
   const [choosing, setChoosing] = useState(false);
-  const { value: catalog, failed } = useQuery(() => d.network && lineItineraries(d.network.reader, id).then((items) => ({ id, items })), [d.network, id]);
+  const { value: catalog, failed } = useQuery(() => d.network && id !== lineFive
+    ? lineItineraries(d.network.reader, id).then((items) => ({ id, items })) : undefined, [d.network, id]);
   const routes = catalog?.id === id ? catalog.items : undefined;
   const itinerary = routes?.find((item) => item.id === picked) ?? routes?.[0];
   const selectedStop = itinerary?.stops.find((stop) => stop.id === atStop) ?? itinerary?.stops[0];
@@ -37,9 +39,16 @@ export function LineDetails() {
     d.network.reader, d.network.info, [selectedStop.id], d.now, d.live.trip, id, 6, 12, d.now, undefined, (item) => itinerary.tripIds.has(item.trip),
   ).then((list) => ({ stop: selectedStop.id, itinerary: itinerary.id, list })), [d.network, selectedStop?.id, d.now, d.live.trip, id, itinerary]);
   const next = result?.stop === selectedStop?.id && result?.itinerary === itinerary?.id ? result?.list : undefined;
-  const notices = d.notices.filter((item) => noticeState(item, d.now) !== 'ended' && (item.general || item.routes.includes(id)));
-  const vehicles = liveVehicles(d.live.vehicle, d.now, id);
+  const notices = d.notices.filter((item) => noticeState(item, d.now) !== 'ended' && (item.general || displayLineIds(item.routes).includes(id)));
+  const trips = lineFiveDirection(id) && new Set(routes?.flatMap((route) => [...route.tripIds]));
+  const vehicles = liveVehicles(d.live.vehicle, d.now, id, trips);
   const starred = d.prefs.lines.includes(id);
+  if (id === lineFive) return <Screen details>
+    <PageTitle title="Ligne 5" subtitle="Choisir le sens de la boucle AquaVita" back />
+    {d.loadError ? <NetworkError /> : !d.network ? <Loading /> : <Card>{lineFiveDirections.map((direction, index) =>
+      <Row key={direction.id} divider={index > 0} title={direction.label} leading={<Badge line={d.lineById.get(direction.id)} fallback={direction.name} />}
+        onPress={() => linePage(direction.id)} />)}</Card>}
+  </Screen>;
   return <Screen details refresh>
     <PageTitle title={line ? `Ligne ${line.name}` : 'Ligne'} subtitle={line?.category} back
       action={line && <IconButton title={starred ? 'Retirer la ligne des favoris' : 'Ajouter la ligne aux favoris'} icon={Star} selected={starred}
@@ -105,7 +114,7 @@ export function StopDetails() {
   const next = result && result.direction === direction && result.stopKey === stopKey ? result.list : undefined;
   const lineIds = [...new Set(next?.map((row) => row.route) ?? [])];
   const notices = d.notices.filter((item) => noticeState(item, d.now) !== 'ended' &&
-    (item.general || ids.some((key) => item.stops.includes(key)) || lineIds.some((key) => item.routes.includes(key))));
+    (item.general || ids.some((key) => item.stops.includes(key)) || displayLineIds(item.routes).some((key) => lineIds.includes(key))));
   const starred = d.prefs.stops.includes(id);
   const valid = d.network && hasDate(d.network.info, compactDate(parisDate(d.now)));
   return <Screen details refresh>

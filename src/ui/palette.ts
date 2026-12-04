@@ -1,3 +1,5 @@
+import { category, schoolLines } from '../data/gtfs';
+
 const defaultRoute = '6E40F4';
 const darkText = '#150B24';
 const lightText = '#FFFAEF';
@@ -9,6 +11,11 @@ const channels = (hex: string): RGB => [
 const hexColor = (rgb: number[]) => `#${rgb.map((value) => Math.round(value).toString(16).padStart(2, '0')).join('')}`;
 const mix = (from: RGB, to: RGB, amount: number) => hexColor(from.map((value, i) => value + (to[i] - value) * amount));
 const routeHex = (value?: string | null) => value && /^[A-Fa-f0-9]{6}$/.test(value) ? value : defaultRoute;
+const pictogramColors: Partial<Record<string, string>> = {
+  A: 'E40327', 3: 'F18800', 4: '009FE1', 8: 'E50075', 9: 'E94F36', 10: '7264A9', 12: '1B7C29',
+  E20: 'E72E3F', E21: '94C11F', E22: 'CA4191', E23: 'F07F46', E25: 'E5BB23',
+  31: '098530', 36: 'D2091D', 37: '9CA61D', 39: 'E84E0E', 40: '7264A9',
+};
 
 function luminance(hex: string) {
   const rgb = channels(hex.slice(1)).map((value) => value / 255)
@@ -26,7 +33,15 @@ function inkOn(background: string, light: string, dark: string) {
 }
 
 export function badgeColors(name: string, value?: string | null, preferredText?: string | null, compact = false) {
-  const backgroundColor = `#${name === 'A' ? 'E40327' : routeHex(value)}`;
+  const group = category(name, /^[ABC]$/.test(name) ? 0 : 3);
+  if (/^5[ab]?$/i.test(name)) return { backgroundColor: '#FFDD00', color: '#0D1537' };
+  const backgroundColor = `#${pictogramColors[name] ?? routeHex(value ?? (group === schoolLines ? '484F54' : null))}`;
+  if (group === schoolLines || group === 'Lignes suburbaines') {
+    return { backgroundColor: '#FFFFFF', color: backgroundColor, outline: backgroundColor };
+  }
+  if (group === 'Tramway' || group === 'Lignes majeures' || group === 'Lignes de proximité' || group === 'Lignes express') {
+    return { backgroundColor, color: '#FFFFFF' };
+  }
   const whiteOrBlack = inkOn(backgroundColor, '#FFFFFF', '#000000');
   const preferred = preferredText && /^[A-Fa-f0-9]{6}$/.test(preferredText) ? `#${preferredText}` : '#FFFFFF';
   return { backgroundColor, color: contrast(backgroundColor, preferred) >= (compact ? 4.5 : 3) ? preferred : whiteOrBlack };

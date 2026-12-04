@@ -1,5 +1,6 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { departureDestination, destinationKey } from './destination';
+import { lineFive, lineFiveHeadsign } from './line-five';
 import { departures, getStop, hasDate, platforms, type Metadata, type Reader } from './network';
 import { isFresh, maxAge, type Feed } from './realtime';
 import { compactDate, parisDate, zone } from './time';
@@ -31,6 +32,11 @@ export type BoardWindow = { key: string; boardId: string; title: string; startsA
 type BoardDeparture = { trip: string; time: number; live: boolean; via?: string };
 export type BoardRow = { line: string; stop: string; direction: string; departures: BoardDeparture[]; covered: boolean };
 export type BoardActivity = BoardWindow & { rows: BoardRow[]; liveUntil: number };
+
+export function splitSavedBoardLine(line: BoardLine): BoardLine {
+  const direction = line.route === lineFive ? lineFiveHeadsign(line.direction) : undefined;
+  return direction ? { ...line, route: direction.id, name: direction.name } : line;
+}
 
 export function boardDirections(services: { route: string; stop: string; terminus: string | null }[]) {
   const grouped = new Map<string, Pick<BoardLine, 'route' | 'direction' | 'stops'>>();
@@ -97,7 +103,7 @@ export async function boardActivity(db: Reader, meta: Metadata, board: LiveBoard
   const at = Math.max(now, window.startsAt);
   const hours = Math.max(.5, (window.endsAt + 1800 - at) / 3600);
   const covered = hasDate(meta, compactDate(parisDate(at)));
-  const rows = await Promise.all(board.lines.map(async (line): Promise<BoardRow> => {
+  const rows = await Promise.all(board.lines.map(splitSavedBoardLine).map(async (line): Promise<BoardRow> => {
     const key = destinationKey(line.direction);
     const items = covered ? await departures(db, meta, await boardPlatforms(db, line.stops), at, feed, line.route, hours, 18, now,
       undefined, (item) => destinationKey(item.headsign) === key) : [];

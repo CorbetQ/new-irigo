@@ -1,5 +1,6 @@
 import { Root } from 'protobufjs/light';
 import descriptor from './gtfs-realtime-schema.json';
+import { timetableLine } from './line-five';
 
 export const endpoints = {
   trip: 'https://ara-api.enroute.mobi/irigo/gtfs/trip-updates',
@@ -136,15 +137,17 @@ export function noticeState(notice: Notice, now: number) {
   return notice.periods.some((range) => (range.start ?? -Infinity) > now) ? 'upcoming' : 'ended';
 }
 
-export function liveVehicles(feed: Feed | undefined, now: number, line?: string) {
+export function liveVehicles(feed: Feed | undefined, now: number, line?: string, tripIds?: ReadonlySet<string>) {
   if (!isFresh(feed, 'vehicle', now)) return [];
+  const service = timetableLine(line);
   return (feed?.entity ?? []).flatMap(({ id, vehicle, isDeleted }) => {
     const p = vehicle?.position;
-    if (!vehicle || !p || isDeleted || (line && vehicle.trip?.routeId !== line) ||
+    if (!vehicle || !p || isDeleted || (service.route && vehicle.trip?.routeId !== service.route) ||
+      (service.direction !== null && !tripIds?.has(vehicle.trip?.tripId ?? '')) ||
       (vehicle.timestamp && Math.abs(now - vehicle.timestamp) > maxAge.vehicle) ||
       !Number.isFinite(p.latitude) || !Number.isFinite(p.longitude) ||
       p.latitude < 47.15 || p.latitude > 47.8 || p.longitude < -1 || p.longitude > 0) return [];
-    return [{ id, lat: p.latitude, lon: p.longitude, route: vehicle.trip?.routeId }];
+    return [{ id, lat: p.latitude, lon: p.longitude, route: line ?? vehicle.trip?.routeId }];
   });
 }
 

@@ -28,19 +28,21 @@ export function normalize(text: string) {
   return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
 
+export const schoolLines = 'Lignes scolaires';
 export const categories = [
   'Tramway', 'Lignes majeures', 'Lignes de proximité', 'Lignes express',
-  'Lignes suburbaines', 'Lignes de nuit', 'Lignes spéciales',
+  'Lignes suburbaines', 'Lignes de nuit', schoolLines, 'Lignes spéciales',
 ] as const;
 
 export function category(name: string, mode: number) {
   if (mode === 0) return categories[0];
   if (/^[1-4]$/.test(name)) return categories[1];
-  if (/^([5-9]|1[0-2])$/.test(name)) return categories[2];
+  if (/^(5[ab]?|[6-9]|1[0-2])$/i.test(name)) return categories[2];
   if (/^E\d+$/i.test(name)) return categories[3];
   if (/^(3\d|4[0-2])$/.test(name)) return categories[4];
   if (/^N\d+$/i.test(name)) return categories[5];
-  return categories[6];
+  if (/^\d{3}$/.test(name)) return schoolLines;
+  return categories[7];
 }
 
 function* csvRows(text: string): Generator<string[], void> {
