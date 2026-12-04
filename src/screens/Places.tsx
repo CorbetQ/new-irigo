@@ -17,6 +17,7 @@ export function Places() {
     <PageTitle title="Mes lieux" back action={<IconButton title="Ajouter un lieu" icon={Plus} onPress={() => router.push('/place')} />} />
     {places?.length ? <Card>{places.map((place, index) => <Row key={place.id} divider={index > 0} title={place.label}
       subtitle={place.label !== place.name ? place.name : undefined} icon={Bookmark}
+      accessibilityLabel={place.label === place.name ? place.label : `${place.label} · ${place.name}`}
       onPress={() => router.push({ pathname: '/place', params: { id: place.id } })} />)}</Card>
       : error ? <Empty title="Impossible de lire les lieux" action="Réessayer" onPress={reload} />
         : !places ? <Loading /> : <Empty title="Tes lieux importants à portée de main"
@@ -99,4 +100,4 @@ export function PlaceEditor() {
   </Screen>;
 }
 
-const styles = StyleSheet.create({ actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 } });
+const styles = StyleSheet.create({ actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 10 } });

@@ -30,7 +30,7 @@ screen_contains() {
 }
 
 open_screen() {
-  adb shell am start -W -a android.intent.action.VIEW -d "maineenroute://$1" -p "$app"
+  adb shell am start -W -a android.intent.action.VIEW -d "'maineenroute://$1'" -p "$app"
   screen_contains "$2"
 }
 
@@ -74,3 +74,24 @@ screen_contains 'Heure du départ'
 tap_label 'Heure du départ'
 screen_contains 'android:id/button1'
 adb shell input keyevent KEYCODE_BACK
+
+open_screen places 'Mes lieux'
+open_screen 'place?lat=47.471&lon=-0.552' 'Nom de ce lieu'
+tap_label 'Nom de ce lieu'
+adb shell input text 'Bureau-test'
+screen_contains 'Enregistrer'
+tap_label 'Enregistrer'
+screen_contains 'Bureau-test · Point sur la carte'
+tap_label 'Bureau-test'
+screen_contains 'Supprimer'
+adb shell cat /sdcard/maine-ui.xml | python3 -c '
+import re, sys, xml.etree.ElementTree as ET
+heights = {}
+for node in ET.parse(sys.stdin).iter("node"):
+    label = node.get("content-desc", "")
+    if label in ("Y aller", "Modifier", "Supprimer"):
+        _, top, _, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+        heights[label] = bottom - top
+assert 0 < heights["Modifier"] <= 2 * heights["Y aller"], heights
+assert 0 < heights["Supprimer"] <= 2 * heights["Y aller"], heights
+'

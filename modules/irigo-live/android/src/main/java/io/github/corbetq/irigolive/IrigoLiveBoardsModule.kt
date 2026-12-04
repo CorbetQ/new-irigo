@@ -57,7 +57,10 @@ private object BoardNotifications {
   private const val CHANNEL = "maine-board"
   private const val TAG = "$CHANNEL/"
   private const val ID = 4079
+  private const val MINUTE_ALARM = 4080
   private val accent = Color.rgb(98, 36, 185)
+
+  private data class Refresh(val eventAt: Long, val minuteAt: Long)
 
   fun exact(alarms: AlarmManager) =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
@@ -83,8 +86,6 @@ private object BoardNotifications {
     val now = System.currentTimeMillis() / 1000
     val manager = context.getSystemService(NotificationManager::class.java)
     val alarms = context.getSystemService(AlarmManager::class.java)
-    val alarmIntent = Intent(context, IrigoBoardAlarmReceiver::class.java)
-    val alarm = PendingIntent.getBroadcast(context, ID, alarmIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       manager.createNotificationChannel(NotificationChannel(CHANNEL, "Tableaux Live", NotificationManager.IMPORTANCE_LOW))
     }
@@ -92,6 +93,7 @@ private object BoardNotifications {
       manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE)
     val visible = mutableSetOf<String>()
     var nextAlarm = Long.MAX_VALUE
+    var nextMinute = Long.MAX_VALUE
     for (board in objects(plan)) {
       val start = board.getLong("startsAt")
       val end = board.getLong("endsAt")
@@ -103,41 +105,75 @@ private object BoardNotifications {
       if (!allowed) continue
       val tag = TAG + board.getString("boardId")
       if (!visible.add(tag)) continue
-      nextAlarm = minOf(nextAlarm, show(context, manager, tag, board, now, end))
+      val refresh = show(context, manager, tag, board, now, end)
+      nextAlarm = minOf(nextAlarm, refresh.eventAt)
+      nextMinute = minOf(nextMinute, refresh.minuteAt)
     }
     manager.activeNotifications.filter { it.id == ID && it.tag?.startsWith(TAG) == true && it.tag !in visible }
       .forEach { manager.cancel(it.tag, ID) }
 
+    val alarm = pendingAlarm(context, ID)
     if (nextAlarm == Long.MAX_VALUE) {
       alarms.cancel(alarm)
-      return
+    } else {
+      try {
+        if (exact(alarms)) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextAlarm * 1000, alarm)
+        else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextAlarm * 1000, alarm)
+      } catch (_: SecurityException) {
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextAlarm * 1000, alarm)
+      }
     }
-    val seconds = nextAlarm * 1000
-    try {
-      if (exact(alarms)) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, seconds, alarm)
-      else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, seconds, alarm)
-    } catch (_: SecurityException) {
-      alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, seconds, alarm)
+
+    // Text labels can tick without waking the phone. Scheduled board starts
+    // and expiry keep their separate wake-up alarm.
+    val minuteAlarm = pendingAlarm(context, MINUTE_ALARM)
+    if (nextMinute >= nextAlarm) {
+      alarms.cancel(minuteAlarm)
+    } else {
+      try {
+        if (exact(alarms)) alarms.setExact(AlarmManager.RTC, nextMinute * 1000, minuteAlarm)
+        else alarms.set(AlarmManager.RTC, nextMinute * 1000, minuteAlarm)
+      } catch (_: SecurityException) {
+        alarms.set(AlarmManager.RTC, nextMinute * 1000, minuteAlarm)
+      }
     }
   }
 
-  private fun show(context: Context, manager: NotificationManager, tag: String, board: JSONObject, now: Long, end: Long): Long {
+  private fun pendingAlarm(context: Context, request: Int) = PendingIntent.getBroadcast(
+    context, request, Intent(context, IrigoBoardAlarmReceiver::class.java),
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+  )
+
+  private fun minutesUntil(time: Long, now: Long) = (time - now + 59) / 60
+
+  private fun show(context: Context, manager: NotificationManager, tag: String, board: JSONObject, now: Long, end: Long): Refresh {
     val rows = objects(board.getJSONArray("rows"))
     val feedExpires = board.getLong("liveUntil")
     var nextDeparture = Long.MAX_VALUE
+    var nextMinute = Long.MAX_VALUE
     var realtime = false
     val compact = mutableListOf<String>()
+    val vias = mutableListOf<String>()
     val details = rows.map { row ->
       val departures = objects(row.getJSONArray("departures")).filter { it.getLong("time") > now }.take(3)
       val times = departures.joinToString(" · ") { item ->
+        val at = item.getLong("time")
+        val minutes = minutesUntil(at, now)
         val live = item.optBoolean("live") && now < feedExpires
         realtime = realtime || live
-        if (nextDeparture > item.getLong("time")) nextDeparture = item.getLong("time")
+        nextDeparture = minOf(nextDeparture, at)
+        nextMinute = minOf(nextMinute, at - (minutes - 1) * 60)
         val suffix = if (live) " ↻" else if (item.optBoolean("live")) " ≈" else ""
-        item.getString("label") + suffix
+        val via = item.optString("via")
+        "$minutes min$suffix" + if (via.isNotEmpty()) " via $via" else ""
       }
       val fallback = if (row.optBoolean("covered")) "Aucun départ prévu" else "Horaires indisponibles"
-      compact.add("${row.getString("line")} · ${departures.firstOrNull()?.getString("label") ?: fallback}")
+      val first = departures.firstOrNull()
+      val upcoming = first?.getLong("time")?.let { "${minutesUntil(it, now)} min" }
+      val line = row.getString("line")
+      compact.add("$line · ${upcoming ?: fallback}")
+      val via = first?.optString("via").orEmpty()
+      if (via.isNotEmpty()) vias.add("$line via $via")
       "${row.getString("line")} · ${row.getString("stop")} → ${row.getString("direction")}${'\n'}${times.ifEmpty { fallback }}"
     }
     var nextChange = minOf(end, nextDeparture)
@@ -159,6 +195,7 @@ private object BoardNotifications {
       .setOngoing(true)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setTimeoutAfter((end - now) * 1000)
+    if (vias.isNotEmpty()) builder.setSubText(vias.joinToString(" · "))
     if (nextDeparture != Long.MAX_VALUE && nextDeparture < end) {
       builder.setWhen(nextDeparture * 1000).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
     } else builder.setShowWhen(false)
@@ -170,6 +207,6 @@ private object BoardNotifications {
       builder.setStyle(style).setRequestPromotedOngoing(true).setShortCriticalText(shortLines.take(7))
     } else builder.setStyle(NotificationCompat.BigTextStyle().bigText(summary))
     manager.notify(tag, ID, builder.build())
-    return nextChange
+    return Refresh(nextChange, nextMinute)
   }
 }

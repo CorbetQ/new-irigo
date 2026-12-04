@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, AppState, Linking, Platform, StyleSheet, View } from 'react-native';
 import { activeBoards, allowBoardNotices, boardNoticesAllowed, reminderOnly } from '../data/live-board-runtime';
 import { useLiveBoards } from '../data/live-board-state';
-import { boardDurations, boardWindows, validBoardTime, weekdays, type BoardLine, type LiveBoard } from '../data/live-board';
+import { boardDepartureLabel, boardDirections, boardDurations, boardWindows, validBoardTime, weekdays, type BoardLine, type LiveBoard } from '../data/live-board';
+import { departureDestination } from '../data/destination';
 import { exactBoardAlarms, openBoardAlarmSettings } from '../data/native-board';
 import { groupStops, platformServices, platforms, searchStops, type Stop } from '../data/network';
 import { createPersonalId } from '../data/personal-store';
@@ -66,11 +67,14 @@ export function LiveBoards() {
           </View>
           {board.lines.map((line, index) => {
             const row = rows[index];
-            const departures = row?.departures.filter(({ time }) => time >= now).slice(0, 3);
+            const departures = row?.departures.filter(({ time }) => time > now).slice(0, 3);
             return <Row key={line.route} divider={index > 0} leading={<Badge line={lineById.get(line.route)} fallback={line.name} />}
-              title={line.stopName} subtitle={`Vers ${line.direction}`}
+              title={line.stopName} subtitle={`Vers ${departureDestination(line.direction).name}`}
               trailing={row ? <View style={styles.times}>{departures?.length ? departures.map((item) =>
-                <Chip key={item.time} tone={item.live && active && now < active.liveUntil ? 'live' : undefined}>{item.label}</Chip>)
+                <View key={item.trip} style={styles.departure}>
+                  <Chip tone={item.live && active && now < active.liveUntil ? 'live' : undefined}>{boardDepartureLabel(item.time, now)}</Chip>
+                  {item.via ? <Type kind="caption" muted style={styles.via}>{`via ${item.via}`}</Type> : null}
+                </View>)
                 : <Type kind="caption" muted>{row.covered ? 'Aucun départ' : 'Indisponible'}</Type>}</View> : undefined} />;
           })}
           <Row divider icon={Settings2} title="Modifier ce tableau" onPress={() => edit(board.id)} />
@@ -126,16 +130,11 @@ function BoardEditor({ initial }: { initial?: LiveBoard }) {
   }, [network, stop]);
   const choices = useMemo(() => {
     if (!stop || variants?.stop !== stop.id) return;
-    const result = new Map<string, BoardLine>();
-    for (const service of variants.rows) {
-      const line = lineById.get(service.route);
-      if (!line || !service.terminus || draft.lines.some(({ route }) => route === line.id)) continue;
-      const key = `${line.id}/${service.terminus}`;
-      const existing = result.get(key);
-      if (existing) existing.stops.push(service.stop);
-      else result.set(key, { route: line.id, name: line.name, stops: [service.stop], stopName: stop.name, direction: service.terminus });
-    }
-    return [...result.values()];
+    return boardDirections(variants.rows).flatMap((choice): BoardLine[] => {
+      const line = lineById.get(choice.route);
+      if (!line || draft.lines.some(({ route }) => route === line.id)) return [];
+      return [{ ...choice, name: line.name, stopName: stop.name }];
+    });
   }, [variants, lineById, stop, draft.lines]);
 
   useEffect(() => { if (!picking) { setSearch(''); setStop(undefined); } }, [picking]);
@@ -189,7 +188,7 @@ function BoardEditor({ initial }: { initial?: LiveBoard }) {
     </Section>
     <Section title="Lignes, jusqu’à deux">
       {draft.lines.length ? <Card>{draft.lines.map((line, index) => <Row key={line.route} divider={index > 0}
-        leading={<Badge line={lineById.get(line.route)} fallback={line.name} />} title={line.stopName} subtitle={`Vers ${line.direction}`}
+        leading={<Badge line={lineById.get(line.route)} fallback={line.name} />} title={line.stopName} subtitle={`Vers ${departureDestination(line.direction).name}`}
         trailing={<Chip onPress={() => setDraft((old) => ({ ...old, lines: old.lines.filter((item) => item.route !== line.route) }))}>Retirer</Chip>} />)}</Card> : null}
       {draft.lines.length < 2 && !picking ? <Button title="Ajouter une ligne" icon={Plus} onPress={() => setPicking(true)} /> : null}
       {picking ? <>
@@ -217,6 +216,8 @@ const styles = StyleSheet.create({
   boardHeader: { borderBottomWidth: stroke.border, padding: 14, gap: 5 },
   horizontal: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   grow: { flex: 1 },
-  times: { gap: 4, alignItems: 'flex-end' },
+  times: { gap: 5, alignItems: 'flex-end', maxWidth: '42%' },
+  departure: { alignItems: 'flex-end', gap: 1 },
+  via: { textAlign: 'right' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });

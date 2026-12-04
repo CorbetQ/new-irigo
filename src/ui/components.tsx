@@ -84,12 +84,13 @@ export function Button({ icon: Icon, title, onPress, primary = false, disabled =
   const c = useColors();
   const bounce = usePressBounce();
   const ink = primary ? c.limeInk : c.ink;
-  return <Animated.View style={bounce.style}><Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
+  return <Animated.View style={[styles.buttonContainer, bounce.style]}><Pressable accessibilityRole="button" accessibilityLabel={title}
+    accessibilityState={{ disabled }} onPress={onPress} disabled={disabled}
     onPressIn={bounce.onPressIn} onPressOut={bounce.onPressOut}
     style={({ pressed }) => [styles.button, { backgroundColor: primary ? c.lime : c.sunken, borderColor: primary ? c.popInk : c.border,
       opacity: disabled ? .5 : pressed ? .9 : 1 }]}>
     {Icon && !trailing ? <Icon size={19} strokeWidth={stroke.icon} color={ink} /> : null}
-    <Type style={[styles.grow, { color: ink }]}>{title}</Type>
+    <Type style={[styles.buttonTitle, { color: ink }]}>{title}</Type>
     {Icon && trailing ? <Icon size={20} strokeWidth={stroke.icon} color={ink} /> : null}
   </Pressable></Animated.View>;
 }
@@ -208,7 +209,9 @@ const styles = StyleSheet.create({
   sectionTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   card: { borderWidth: stroke.border, borderRadius: radius.card, overflow: 'hidden' },
   icon: { width: 44, height: 44, borderRadius: radius.pill, borderWidth: stroke.border, alignItems: 'center', justifyContent: 'center' },
+  buttonContainer: { maxWidth: '100%' },
   button: { minHeight: 51, borderRadius: radius.field, borderWidth: stroke.border, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 11, gap: 10 },
+  buttonTitle: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
   chip: { alignSelf: 'flex-start', flexShrink: 0, borderRadius: radius.pill, paddingVertical: 5, paddingHorizontal: 10, justifyContent: 'center' },
   badge: { minWidth: 41, minHeight: 39, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 6, paddingVertical: 3 },
   tramBadge: { borderRadius: 5 },

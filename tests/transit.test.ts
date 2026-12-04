@@ -210,6 +210,17 @@ test('les passages de la 9 restent sur leur direction et les branches gardent le
       assert.deepEqual(new Set(hints.map(({ via }) => via)), new Set([undefined, 'Hippodrome', 'ZI']));
     }
 
+    const start = localDeparture(weekday.toString(), '06:00');
+    const oldBoard: LiveBoard = {
+      id: 'b'.repeat(32), title: 'Aller', time: '06:00', days: [1, 2, 3, 4, 5], duration: 120, enabled: true, updatedAt: start,
+      lines: [{ route: '09', name: '9', stops: [line9[0].stops[0].id], stopName: line9[0].stops[0].name, direction: 'ÉCOUFLANT Éventard via ZI' }],
+    };
+    const board = await boardActivity(db, info, oldBoard, {
+      key: 'aller', boardId: oldBoard.id, title: oldBoard.title, startsAt: start, endsAt: start + 7200,
+    }, start);
+    assert.equal(board.rows[0].direction, 'Écouflant Éventard');
+    assert.deepEqual(new Set(board.rows[0].departures.map(({ via }) => via)), new Set([undefined, 'Hippodrome', 'ZI']));
+
     const branches = await lineItineraries(db, '08');
     assert.equal(branches.length, 4);
     assert.ok(branches.some(({ label }) => label === 'Sorges'));

@@ -1,5 +1,5 @@
 import { HStack, Image, Spacer, Text, VStack } from '@expo/ui/swift-ui';
-import { font, foregroundStyle, lineLimit, padding } from '@expo/ui/swift-ui/modifiers';
+import { fixedSize, font, foregroundStyle, lineLimit, padding } from '@expo/ui/swift-ui/modifiers';
 import { requireOptionalNativeModule } from 'expo';
 import { createLiveActivity, type LiveActivityComponent } from 'expo-widgets';
 import type { BoardActivity } from './live-board';
@@ -10,13 +10,22 @@ const Layout: LiveActivityComponent<BoardActivity> = (props, environment) => {
   const finished = now >= props.endsAt;
   const accent = environment.colorScheme === 'light' ? '#923455' : '#FFA3BC';
   const rows = props.rows.map((row) => {
-    const upcoming = row.departures.filter((item) => item.time >= now).slice(0, 3);
-    const timing = upcoming.map((item) => item.label + (item.live ? now < props.liveUntil ? ' ↻' : ' ≈' : '')).join(' · ');
+    const upcoming = row.departures.filter((item) => item.time > now).slice(0, 3);
     return <VStack key={row.line} alignment="leading" spacing={2}>
       <HStack spacing={6}>
         <Text modifiers={[font({ size: 20, weight: 'heavy' }), foregroundStyle(accent)]}>{row.line}</Text>
         <Spacer />
-        <Text modifiers={[font({ size: 17, weight: 'semibold' }), lineLimit(1)]}>{timing || (row.covered ? 'Aucun départ prévu' : 'Horaires indisponibles')}</Text>
+        {upcoming.length ? <HStack spacing={9}>{upcoming.map((item, index) =>
+          <VStack key={`${item.time}/${index}`} spacing={1}>
+            <HStack spacing={2}>
+              <Text modifiers={[font({ size: 16, weight: 'semibold' }), fixedSize({ horizontal: true })]}
+                timerInterval={{ lower: new Date(Math.min(now, props.startsAt) * 1000), upper: new Date(item.time * 1000) }} countsDown />
+              {item.live ? <Text modifiers={[font({ size: 10 })]}>{now < props.liveUntil ? '↻' : '≈'}</Text> : null}
+            </HStack>
+            {item.via ? <Text modifiers={[font({ size: 10 }), lineLimit(1)]}>{`via ${item.via}`}</Text> : null}
+          </VStack>)}</HStack> : <Text modifiers={[font({ size: 14 }), lineLimit(1)]}>
+          {row.covered ? 'Aucun départ prévu' : 'Horaires indisponibles'}
+        </Text>}
       </HStack>
       <Text modifiers={[font({ size: 12 }), lineLimit(1)]}>{`${row.stop} → ${row.direction}`}</Text>
     </VStack>;
