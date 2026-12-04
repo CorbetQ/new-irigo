@@ -1,4 +1,4 @@
-import { ridingPosition, stagesFor, walkingInstructions } from './navigation';
+import { nextRideStop, ridingPosition, stagesFor, walkingInstructions } from './navigation';
 import { rideVisits, type Reader } from './network';
 import type { FollowSession } from './personal';
 import { predictions, type LiveData } from './realtime';
@@ -53,12 +53,15 @@ export async function journeyLiveCard(session: FollowSession, reader: Reader | u
       countdownAt: departure.skipped ? 0 : departure.time };
   }
   const visits = reader ? await rideVisits(reader, leg.tripId, leg.boardSeq, leg.alightSeq, leg.epoch, leg.date, now, live.trip) : [];
-  const position = ridingPosition(leg, visits, now, live.vehicle);
+  const position = ridingPosition(leg, visits, now, live.vehicle, session.rideObservation);
   const index = Math.min(session.rideOverride ?? position.index, Math.max(0, visits.length - 1));
-  const next = visits.slice(index + 1).find((stop) => !stop.skipped);
+  const current = visits[index];
+  const next = visits[nextRideStop(visits, index)];
   const exit = visits.at(-1);
-  const detail = exit?.skipped ? 'Arrêt de descente non desservi' : exit?.seq === visits[index]?.seq && exit
-    ? 'Descendre à cet arrêt' : next ? `${position.live && session.rideOverride === undefined ? 'Prochain arrêt' : 'Prochain arrêt estimé'} · ${next.name}`
-      : 'Ouvre le suivi pour voir les arrêts.';
+  const detail = exit?.skipped ? 'Arrêt de descente non desservi' : exit?.seq === current?.seq && exit
+    ? 'Descendre à cet arrêt' : next && position.approaching && session.rideOverride === undefined
+      ? `En route vers ${next.name}${position.live ? '' : ' · estimé'}`
+      : current ? `${session.rideOverride !== undefined ? 'Arrêt choisi' : position.live ? 'À l’arrêt' : 'Arrêt actuel estimé'} · ${current.name}`
+        : 'Ouvre le suivi pour voir les arrêts.';
   return { ...base, line, heading: `À bord · ${line}`, target: `Descendre à ${leg.to}`, detail };
 }

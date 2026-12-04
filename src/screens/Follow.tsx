@@ -10,7 +10,7 @@ import {
 import { useFollow } from '../data/follow-state';
 import { transferFootsteps, type Ride, type Walk, type WalkPart } from '../data/journey';
 import {
-  atSelectedPlatform, descentConfirmed, path, reachedOnFoot, reliableFix, ridingConfirmed, ridingPosition,
+  atSelectedPlatform, descentConfirmed, nextRideStop, observeRide, path, reachedOnFoot, reliableFix, ridingConfirmed, ridingPosition,
   sharedPlatformDeparture, stagesFor, stopWindow, walkingAdvance, walkingFrame, walkingInstructions,
   type LocationFix, type LocationPair, type Stage,
 } from '../data/navigation';
@@ -326,7 +326,7 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
 function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   const d = useTransit();
   const c = useColors();
-  const { session, setRideOverride, goTo } = useFollow();
+  const { session, setRideOverride, setRideObservation, goTo } = useFollow();
   const timetable = session?.timetable ?? d.network;
   const line = d.lineById.get(ride.route);
   const tone = routeTone(line?.color, c.dark);
@@ -335,15 +335,21 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   const { value: visits, failed } = useQuery(() => timetable && rideVisits(
     timetable.reader, ride.tripId, ride.boardSeq, ride.alightSeq, ride.epoch, ride.date, d.now, d.live.trip,
   ), [timetable, ride, d.now, d.live.trip]);
-  const progress = ridingPosition(ride, visits ?? [], now, d.live.vehicle);
+  const stops = visits ?? [];
   const manual = session?.rideOverride;
-  const index = Math.min(Math.max(0, (visits?.length ?? 1) - 1), manual ?? progress.index);
-  const remaining = Math.max(0, (visits?.length ?? 1) - index - 1);
-  const exit = visits?.at(-1);
+  const saved = session?.rideObservation;
+  const observation = manual === undefined ? observeRide(ride, stops, pair, now, d.live.vehicle, saved) : undefined;
+  const progress = ridingPosition(ride, stops, now, d.live.vehicle, observation ?? saved);
+  const index = Math.min(Math.max(0, stops.length - 1), manual ?? progress.index);
+  const next = nextRideStop(stops, index);
+  const travelling = manual === undefined && progress.approaching && next >= 0;
+  const remaining = stops.slice(index + 1).filter((stop) => !stop.skipped).length;
+  const exit = stops.at(-1);
 
   useEffect(() => {
-    if (session && exit && descentConfirmed(pair, ride, exit, d.live.vehicle, now)) goTo(session.index + 1);
-  }, [session, exit, pair, ride, d.live.vehicle, now, goTo]);
+    if (session && exit?.seq === ride.alightSeq && descentConfirmed(pair, ride, exit, d.live.vehicle, now)) goTo(session.index + 1);
+    else if (observation) setRideObservation(observation);
+  }, [session, exit, pair, ride, d.live.vehicle, now, goTo, observation, setRideObservation]);
 
   return <>
     <View style={[styles.rideHead, { backgroundColor: tone.fill, borderColor: c.border }]}>
@@ -354,8 +360,8 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
           <Type kind="caption" style={{ color: tone.ink }}>{manual !== undefined ? 'Manuel' : progress.live ? 'Direct' : 'Estimé'}</Type>
         </View>
       </View>
-      {manual === undefined ? <IconButton title="Indiquer l’arrêt suivant" icon={ArrowDown}
-        onPress={() => remaining > 0 && setRideOverride(index + 1)} />
+      {manual === undefined ? next >= 0 ? <IconButton title="Indiquer l’arrêt suivant" icon={ArrowDown}
+        onPress={() => setRideOverride(next)} /> : null
         : <IconButton title="Revenir au suivi automatique" icon={LocateFixed} onPress={() => setRideOverride(undefined)} />}
     </View>
     {exit?.skipped ? <Warning text="L’arrêt de descente est annoncé non desservi." /> : null}
@@ -363,25 +369,30 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
       {visits?.length ? stopWindow(visits, index).map((visit, offset, shown) => {
         const destination = visit.seq === ride.alightSeq;
         const current = offset === 0;
-        const liveStop = current && progress.live && manual === undefined;
-        return <View key={visit.seq} style={[styles.visit, current && styles.currentVisit,
-          destination ? { backgroundColor: tone.fill } : current && { backgroundColor: tone.soft }]}>
+        const focus = travelling ? index + offset === next : current;
+        const liveStop = focus && !travelling && progress.live && manual === undefined;
+        const note = visit.skipped ? 'Non desservi' : focus && travelling
+          ? destination ? 'En route · Descendre au prochain arrêt' : 'En route vers cet arrêt'
+          : destination ? 'Descendre ici' : focus ? 'Arrêt actuel' : current ? 'Dernier arrêt' : undefined;
+        return <View key={visit.seq} style={[styles.visit, focus && styles.currentVisit,
+          destination ? { backgroundColor: tone.fill } : focus && { backgroundColor: tone.soft }]}>
           <View style={styles.rail}>
             {offset > 0 ? <View style={[styles.railLine, styles.railAbove, { backgroundColor: tint }]} /> : null}
             {offset < shown.length - 1 ? <View style={[styles.railLine, styles.railBelow, { backgroundColor: tint }]} /> : null}
-            <View style={[styles.railDot, current && styles.currentDot, {
+            <View style={[styles.railDot, focus && styles.currentDot, {
               borderColor: tint, backgroundColor: destination ? tone.ink : c.surface,
             }]}>
               {liveStop ? <LiveDot color={tint} reduced={reduced} /> : null}
-              {current && !liveStop ? <View style={[styles.railCore, { backgroundColor: tint }]} /> : null}
+              {focus && !travelling && !liveStop ? <View style={[styles.railCore, { backgroundColor: tint }]} /> : null}
             </View>
+            {current && travelling ? <View style={[styles.railTravel, { backgroundColor: c.surface, borderColor: tint }]}>
+              <LiveDot color={tint} reduced={reduced || !progress.live} />
+            </View> : null}
           </View>
           <View style={styles.grow}>
-            <Type kind="heading" style={[styles.visitName, destination && styles.destinationName, current && styles.currentName,
+            <Type kind="heading" style={[styles.visitName, destination && styles.destinationName, focus && styles.currentName,
               destination && { color: tone.ink }]}>{visit.name}</Type>
-            {destination || current || visit.skipped ? <Type kind="small" muted={!destination} style={[styles.visitNote, destination && { color: tone.ink }]}>
-              {visit.skipped ? 'Non desservi' : destination ? 'Descendre ici' : 'Arrêt actuel'}
-            </Type> : null}
+            {note ? <Type kind="small" muted={!destination} style={[styles.visitNote, destination && { color: tone.ink }]}>{note}</Type> : null}
           </View>
           {!visit.skipped ? <Type kind="small" muted={!destination} style={[styles.visitTime, destination && { color: tone.ink }]}>{clock(visit.arrival)}</Type> : null}
         </View>;
@@ -492,6 +503,8 @@ const styles = StyleSheet.create({
   railBelow: { top: '50%', bottom: -9 },
   railDot: { width: 27, height: 27, borderRadius: 14, borderWidth: 6, alignItems: 'center', justifyContent: 'center' },
   currentDot: { width: 37, height: 37, borderRadius: 19, borderWidth: 7 },
+  railTravel: { position: 'absolute', bottom: -7, width: 24, height: 24, borderRadius: 12, borderWidth: 2,
+    alignItems: 'center', justifyContent: 'center' },
   railCore: { width: 11, height: 11, borderRadius: 6 },
   rideExit: { flexDirection: 'row', alignItems: 'center', padding: 10, marginHorizontal: 12, borderRadius: 19, borderWidth: stroke.border, gap: 10 },
   finish: { flex: 1, justifyContent: 'center', padding: 20, gap: 18 },

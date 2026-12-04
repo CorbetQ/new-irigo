@@ -1,4 +1,5 @@
 import type { Journey, Place } from './journey';
+import type { RideObservation } from './navigation';
 import type { Point } from './network';
 import { parisDate, parisHour } from './time';
 
@@ -29,6 +30,7 @@ export type FollowSession = {
   index: number;
   walkInstruction: number;
   rideOverride?: number;
+  rideObservation?: RideObservation;
   platformReady: boolean;
   liveMode: 'off' | 'screen' | 'background';
 };

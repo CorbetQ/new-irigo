@@ -1,7 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { Ride } from '../src/data/journey';
-import { path, ridingPosition, sharedPlatformDeparture, stagesFor, stopWindow, walkingAdvance, walkingInstructions, wheelchairDetailsKnown } from '../src/data/navigation';
+import { nextRideStop, observeRide, path, ridingPosition, sharedPlatformDeparture, stagesFor, stopWindow, walkingAdvance,
+  walkingInstructions, wheelchairDetailsKnown } from '../src/data/navigation';
 import type { Departure, StopVisit } from '../src/data/network';
 import type { Feed } from '../src/data/realtime';
 
@@ -69,7 +70,34 @@ test('à bord, la position du véhicule distingue arrêt et approche, avec une f
   vehicle.currentStopSequence = 17;
   vehicle.currentStatus = 2;
   assert.deepEqual(ridingPosition(ride, visits, now, feed), { index: 5, live: true, approaching: true });
-  assert.deepEqual(ridingPosition(ride, visits, now + 91, feed), { index: 6, live: false, approaching: false });
+  assert.deepEqual(ridingPosition(ride, visits, now + 91, feed), { index: 6, live: false, approaching: true });
+  const dwell = visits.map((stop) => stop.seq === 17 ? { ...stop, departure: 1620 } : stop);
+  assert.deepEqual(ridingPosition(ride, dwell, 1615), { index: 6, live: false, approaching: false });
+});
+
+test('la position récente du téléphone détecte le trajet inter-arrêt et l’arrivée malgré un véhicule annoncé en approche', () => {
+  const stops = visits.map((visit, index) => ({ ...visit, lon: -.551 - index * .002 }));
+  const now = 1080;
+  const feed: Feed = { header: { timestamp: now - 15 }, receivedAt: now - 15, entity: [
+    { id: 'vehicle', vehicle: { trip: { tripId: ride.tripId, startDate: ride.date },
+      currentStopSequence: stops[1].seq, currentStatus: 2, timestamp: now - 15 } },
+  ] };
+  const mid = { current: { lat: stops[0].lat, lon: (stops[0].lon + stops[1].lon) / 2, epoch: now - 8, accuracy: 9 } };
+  const travelling = observeRide(ride, stops, mid, now, feed);
+  assert.deepEqual(travelling, { seq: stops[0].seq, epoch: now - 8, approaching: true });
+  assert.deepEqual(ridingPosition(ride, stops, now, feed, travelling), { index: 0, live: true, approaching: true });
+  const atStop = { current: { ...stops[1], epoch: now, accuracy: 10 } };
+  const arrived = observeRide(ride, stops, atStop, now, feed, travelling);
+  assert.deepEqual(arrived, { seq: stops[1].seq, epoch: now, approaching: false });
+  assert.deepEqual(ridingPosition(ride, stops, now, feed, arrived), { index: 1, live: true, approaching: false });
+  assert.equal(observeRide(ride, stops, { current: { ...mid.current, epoch: now + 4 } }, now + 4, feed, arrived), undefined);
+  assert.equal(observeRide(ride, stops, atStop, now + 30), undefined);
+  assert.equal(observeRide(ride, stops, { current: { ...atStop.current, accuracy: 65 } }, now), undefined);
+
+  const skipped = stops.map((stop, index) => index === 1 ? { ...stop, skipped: true } : stop);
+  assert.equal(nextRideStop(skipped, 0), 2);
+  const onward = { current: { ...mid.current, lon: (stops[1].lon + stops[2].lon) / 2 } };
+  assert.equal(observeRide(ride, skipped, onward, now)?.seq, stops[0].seq);
 });
 
 test('le zoom piéton se resserre autour de la prochaine indication', async () => {

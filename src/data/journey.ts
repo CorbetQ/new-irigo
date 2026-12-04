@@ -20,11 +20,13 @@ type Link = { id: string; meters: number; trace?: Point[]; parts?: WalkPart[] };
 type Footpath = { src: string; dst: string; meters: number };
 type Node = Point & { id: number };
 type Edge = { src: number; dst: number; meters: number; kind: number; access: number };
-type Label = { time: number; legs: Leg[] };
+type Label = { time: number; walking: number; legs: Leg[] };
+type Option = { journey: Journey; walking: number; score: number };
 
 const reach = 1300;
 const maxBoardings = 3;
 const transferSeconds = 55;
+const transferPenalty = 180;
 const walkTime = (length: number, wheelchair: boolean) => Math.ceil(length / (wheelchair ? 1 : 1.25));
 
 class MinHeap {
@@ -155,16 +157,35 @@ async function walkingLinks(
   return { links, direct: peer ? link(peer, peer.name) : undefined };
 }
 
+function keepLabel(labels: Map<string, Label[]>, stop: string, candidate: Label) {
+  const previous = labels.get(stop) ?? [];
+  if (previous.some((label) => label.time <= candidate.time && label.walking <= candidate.walking)) return false;
+  labels.set(stop, [...previous.filter((label) => label.time < candidate.time || label.walking < candidate.walking), candidate]);
+  return true;
+}
+
 export function scan(
   timetable: Connection[], entrances: Link[], exits: Link[], transfers: Footpath[], from: Place, to: Place,
   depart: number, labels: Map<string, string>, direct?: Link, wheelchair = false,
 ): Journey[] {
-  const ready: Map<string, Label>[] = Array.from({ length: maxBoardings + 1 }, () => new Map());
-  const riding: Map<string, { before: Leg[]; ride: Ride; alightAt: string }>[] = Array.from({ length: maxBoardings + 1 }, () => new Map());
+  const ready: Map<string, Label[]>[] = Array.from({ length: maxBoardings + 1 }, () => new Map());
+  const riding: Map<string, { before: Label; ride: Ride }>[] = Array.from({ length: maxBoardings + 1 }, () => new Map());
   const destinations = new Map(exits.map((exit) => [exit.id, exit]));
   const footpaths = new Map<string, Footpath[]>();
-  const best = new Map<number, Journey>();
+  const best = new Map<number, Option>();
+  let fastest: Option | undefined;
   const name = (id: string) => labels.get(id) ?? id;
+  const compare = (a: Option, b: Option) => a.score - b.score || a.journey.arrival - b.journey.arrival ||
+    a.journey.boardings - b.journey.boardings;
+  const propose = (legs: Leg[], walking: number, arrival: number, boardings: number) => {
+    const option = { journey: { departure: legs[0].departure, arrival, legs, boardings, wheelchair },
+      walking, score: arrival + walking + Math.max(0, boardings - 1) * transferPenalty };
+    const previous = best.get(boardings);
+    if (!previous || compare(option, previous) < 0) best.set(boardings, option);
+    if (!fastest || arrival < fastest.journey.arrival || arrival === fastest.journey.arrival && compare(option, fastest) < 0) {
+      fastest = option;
+    }
+  };
   for (const path of transfers) {
     const outgoing = footpaths.get(path.src) ?? [];
     outgoing.push(path);
@@ -175,63 +196,70 @@ export function scan(
       trace: link?.trace, parts: link?.parts, fromStop, toStop });
   for (const access of entrances) {
     const leg = walk(from.name, name(access.id), access.meters, depart, access, from.stop, access.id);
-    ready[0].set(access.id, { time: leg.arrival, legs: access.meters > 0 ? [leg] : [] });
+    keepLabel(ready[0], access.id, { time: leg.arrival, walking: leg.arrival - depart, legs: access.meters ? [leg] : [] });
   }
   if (direct && direct.meters > 0) {
     const leg = walk(from.name, to.name, direct.meters, depart, direct, from.stop, to.stop);
-    best.set(0, { departure: depart, arrival: leg.arrival, legs: [leg], boardings: 0, wheelchair });
+    propose([leg], leg.arrival - depart, leg.arrival, 0);
   }
   for (const service of timetable) {
     if (wheelchair && service.vehicleAccess === 2) continue;
     for (let boardings = 1; boardings <= maxBoardings; boardings++) {
       let current = riding[boardings].get(service.trip);
-      if (current && (current.alightAt !== service.from || current.ride.arrival > service.departure)) current = undefined;
-      if (!current) {
-        const before = ready[boardings - 1].get(service.from);
+      if (current && (current.ride.alightSeq !== service.seq || current.ride.arrival > service.departure)) current = undefined;
+      if (service.board && (!wheelchair || service.fromAccess !== 2)) {
         const change = boardings === 1 ? 0 : transferSeconds;
-        if (!service.board || (wheelchair && service.fromAccess === 2) || !before || before.time + change > service.departure) continue;
-        current = {
-          before: before.legs, alightAt: service.from,
-          ride: {
-            kind: 'ride', from: name(service.from), to: name(service.from), route: service.route, headsign: service.headsign,
-            departure: service.departure, arrival: service.departure, live: false,
-            scheduledDeparture: service.scheduledDeparture, tripId: service.tripId, date: service.date, epoch: service.epoch,
-            boardStop: service.from, boardSeq: service.seq, alightStop: service.to, alightSeq: service.nextSeq,
-            vehicleAccess: service.vehicleAccess, boardAccess: service.fromAccess, alightAccess: service.toAccess,
-          },
-        };
+        let before: Label | undefined;
+        // The same vehicle can be boarded farther down the line with a shorter walk.
+        for (const candidate of ready[boardings - 1].get(service.from) ?? []) {
+          if (candidate.time + change <= service.departure &&
+            candidate.walking < (before?.walking ?? current?.before.walking ?? Infinity)) before = candidate;
+        }
+        if (before) {
+          current = {
+            before,
+            ride: {
+              kind: 'ride', from: name(service.from), to: name(service.from), route: service.route, headsign: service.headsign,
+              departure: service.departure, arrival: service.departure, live: false,
+              scheduledDeparture: service.scheduledDeparture, tripId: service.tripId, date: service.date, epoch: service.epoch,
+              boardStop: service.from, boardSeq: service.seq, alightStop: service.from, alightSeq: service.seq,
+              vehicleAccess: service.vehicleAccess, boardAccess: service.fromAccess, alightAccess: service.toAccess,
+            },
+          };
+        }
       }
+      if (!current) continue;
       const ride = {
         ...current.ride, to: name(service.to), arrival: service.arrival, live: service.live || current.ride.live,
         alightStop: service.to, alightSeq: service.nextSeq, alightAccess: service.toAccess,
       };
-      riding[boardings].set(service.trip, { before: current.before, ride, alightAt: service.to });
+      riding[boardings].set(service.trip, { before: current.before, ride });
       if (!service.alight || (wheelchair && service.toAccess === 2)) continue;
-      const legs = [...current.before, ride];
+      const legs = [...current.before.legs, ride];
+      const walking = current.before.walking;
       const exit = destinations.get(service.to);
       if (exit) {
         const last = walk(name(service.to), to.name, exit.meters, service.arrival, exit, service.to, to.stop);
-        if (last.arrival < (best.get(boardings)?.arrival ?? Infinity)) {
-          best.set(boardings, {
-            departure: legs[0].departure, arrival: last.arrival, legs: exit.meters ? [...legs, last] : legs, boardings, wheelchair,
-          });
-        }
+        propose(exit.meters ? [...legs, last] : legs, walking + last.arrival - last.departure, last.arrival, boardings);
       }
       const stored = ready[boardings];
-      if (service.arrival >= (stored.get(service.to)?.time ?? Infinity)) continue;
-      stored.set(service.to, { time: service.arrival, legs });
+      if (!keepLabel(stored, service.to, { time: service.arrival, walking, legs })) continue;
       for (const path of footpaths.get(service.to) ?? []) {
         const transfer = walk(name(path.src), name(path.dst), path.meters, service.arrival, undefined, path.src, path.dst);
-        if (transfer.arrival < (stored.get(path.dst)?.time ?? Infinity)) {
-          stored.set(path.dst, { time: transfer.arrival, legs: [...legs, transfer] });
-        }
+        keepLabel(stored, path.dst, {
+          time: transfer.arrival, walking: walking + transfer.arrival - transfer.departure, legs: [...legs, transfer],
+        });
       }
     }
   }
-  // An extra boarding must earn its place by arriving earlier.
-  const options = [...best.values()].sort((a, b) => a.arrival - b.arrival || a.boardings - b.boardings);
-  return options.filter((option, index) => !options.slice(0, index).some((other) =>
-    other.boardings === option.boardings || (other.boardings < option.boardings && other.arrival === option.arrival))).slice(0, 3);
+  const options = [...best.values()];
+  if (fastest && !options.includes(fastest)) options.push(fastest);
+  const ranked = options.filter((option) => !options.some((other) => other !== option &&
+    other.journey.arrival <= option.journey.arrival && other.journey.boardings <= option.journey.boardings &&
+    (other.journey.boardings < option.journey.boardings ? other.score <= option.score : other.walking <= option.walking))).sort(compare);
+  const chosen = ranked.slice(0, 3);
+  if (fastest && ranked.includes(fastest) && !chosen.includes(fastest)) chosen[2] = fastest;
+  return chosen.map(({ journey }) => journey);
 }
 
 export async function planJourney(

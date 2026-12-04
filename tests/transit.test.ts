@@ -80,21 +80,44 @@ test('décode protobuf, ignore un flux ancien et distingue retards, arrêts saut
   assert.equal(noticeState(notice, now + 101), 'ended');
 });
 
-test('le calcul garde un trajet dans le même véhicule et propose un changement plus rapide', () => {
+test('le calcul propose une correspondance plus rapide et recommande le direct pour un petit gain', () => {
   const from: Place = { stop: 'A', name: 'A', lat: 47.47, lon: -.55 };
   const to: Place = { stop: 'E', name: 'E', lat: 47.48, lon: -.54 };
   const row = (trip: string, seq: number, a: string, b: string, d: number, t: number, board = true): Connection =>
     ({ trip, tripId: trip, date: '20261203', epoch: 0, route: trip, headsign: 'E', from: a, to: b, seq, nextSeq: seq + 1,
       departure: d, scheduledDeparture: d, arrival: t, board, alight: true, live: false, vehicleAccess: 1, fromAccess: 1, toAccess: 1 });
-  const result = scan(
-    [row('direct', 1, 'A', 'B', 100, 160), row('direct', 2, 'B', 'E', 170, 490, false), row('rapide', 1, 'C', 'E', 270, 350)],
+  const options = (directArrival: number) => scan(
+    [row('direct', 1, 'A', 'B', 100, 160), row('direct', 2, 'B', 'E', 170, directArrival, false), row('rapide', 1, 'C', 'E', 270, 350)],
     [{ id: 'A', meters: 0 }], [{ id: 'E', meters: 0 }], [{ src: 'B', dst: 'C', meters: 30 }],
     from, to, 80, new Map(['A', 'B', 'C', 'E'].map((id) => [id, id])),
   );
-  assert.equal(result.length, 2);
-  assert.deepEqual(result.map((option) => [option.arrival, option.boardings]), [[350, 2], [490, 1]]);
-  assert.deepEqual(result[0].legs.map((leg) => leg.kind), ['ride', 'walk', 'ride']);
-  assert.equal(result[1].legs.length, 1);
+  const result = options(490);
+  assert.deepEqual(result.map((option) => [option.arrival, option.boardings]), [[490, 1], [350, 2]]);
+  assert.equal(result[0].legs.length, 1);
+  assert.deepEqual(result[1].legs.map((leg) => leg.kind), ['ride', 'walk', 'ride']);
+  assert.deepEqual(options(345).map((option) => option.boardings), [1]);
+  assert.equal(options(710)[0].boardings, 2);
+});
+
+test('le calcul peut rejoindre le même tram à l’arrêt proche et conserve une solution en mode fauteuil', () => {
+  const from: Place = { name: 'Départ', lat: 47.47, lon: -.55 };
+  const to: Place = { stop: 'arrivee', name: 'Arrivée', lat: 47.48, lon: -.54 };
+  const segment = (seq: number, from: string, to: string, departure: number, arrival: number, fromAccess: number): Connection => ({
+    trip: 'A01', tripId: 'A01', date: '20261204', epoch: 0, route: 'A', headsign: 'Terminus',
+    from, to, seq, nextSeq: seq + 1, departure, scheduledDeparture: departure, arrival,
+    board: true, alight: true, live: false, vehicleAccess: 1, fromAccess, toAccess: 1,
+  });
+  const timetable = [segment(1, 'loin', 'proche', 600, 660, 1), segment(2, 'proche', 'arrivee', 680, 900, 2)];
+  const entrances = [{ id: 'loin', meters: 550 }, { id: 'proche', meters: 50 }];
+  const options = (wheelchair = false) => scan(timetable, entrances, [{ id: 'arrivee', meters: 0 }], [], from, to, 0,
+    new Map(), undefined, wheelchair);
+  const [direct] = options();
+  assert.equal(direct.arrival, 900);
+  assert.equal(direct.boardings, 1);
+  assert.equal(direct.legs[0].kind === 'walk' && direct.legs[0].meters, 50);
+  assert.equal(direct.legs[1].kind === 'ride' && direct.legs[1].boardStop, 'proche');
+  const accessible = options(true)[0].legs[1];
+  assert.equal(accessible.kind === 'ride' && accessible.boardStop, 'loin');
 });
 
 test('les calendriers appliquent les exceptions et le quai réapparaît le jour civil suivant', async () => {

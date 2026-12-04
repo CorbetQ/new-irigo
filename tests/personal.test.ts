@@ -79,6 +79,24 @@ test('le suivi verrouillé distingue horaire théorique, estimation Irigo et dé
   assert.equal(await journeyLiveCard(session, undefined, {}, journeyLiveExpiry(session)), undefined);
 });
 
+test('le suivi verrouillé reprend la progression détectée à bord par le téléphone', async () => {
+  const rows = [
+    { id: ride.boardStop, name: ride.from, seq: ride.boardSeq, lat: 47.471, lon: -.551, time: ride.departure },
+    { id: 'm', name: 'Arrêt suivant', seq: 12, lat: 47.471, lon: -.553, time: now + 420 },
+    { id: ride.alightStop, name: ride.to, seq: ride.alightSeq, lat: 47.471, lon: -.556, time: ride.arrival },
+  ].map(({ time, ...stop }) => ({ ...stop, arrival: time - ride.epoch, departure: time - ride.epoch, code: null, wheelchair: 1 }));
+  const reader: Reader = { all: async <T>() => rows as T[], first: async () => null };
+  const clock = now + 360;
+  const aboard = { ...session, index: 1 };
+  const moving = await progressFromLocation(aboard, reader, {},
+    { current: { lat: 47.471, lon: -.552, epoch: clock, accuracy: 10 } }, clock);
+  assert.equal(moving.index, aboard.index);
+  assert.equal((await journeyLiveCard(moving, reader, {}, clock))?.detail, 'En route vers Arrêt suivant');
+  const reached = await progressFromLocation(moving, reader, {},
+    { current: { lat: 47.471, lon: -.553, epoch: clock + 10, accuracy: 10 } }, clock + 10);
+  assert.equal((await journeyLiveCard(reached, reader, {}, clock + 10))?.detail, 'À l’arrêt · Arrêt suivant');
+});
+
 test('l’arrivée à pied exige deux positions et le résumé ne conserve pas le point GPS initial', async () => {
   const last = { ...session, index: 2 };
   const arrival = walk.arrival;

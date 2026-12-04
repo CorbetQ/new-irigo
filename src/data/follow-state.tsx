@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
-import { moveFollow } from './follow-progress';
+import { moveFollow, recordRideObservation } from './follow-progress';
 import { journeyLiveExpiry } from './journey-live-card';
 import type { Journey, Place } from './journey';
 import { enableBackgroundLocation, publishLive, stopBackgroundLocation, stopLiveIfOff } from './live-monitor';
-import { stagesFor } from './navigation';
+import { stagesFor, type RideObservation } from './navigation';
 import { allowNotifications } from './notifications';
 import { activeFollow, changeFollow, createPersonalId } from './personal-store';
 import type { FollowSession } from './personal';
@@ -24,6 +24,7 @@ type FollowState = {
   goTo: (index: number) => void;
   setWalkInstruction: (value: number) => void;
   setRideOverride: (index?: number) => void;
+  setRideObservation: (observation: RideObservation) => void;
   confirmPlatform: (ready: boolean) => void;
   enableLive: () => Promise<LiveResult>;
   setBackground: (enabled: boolean) => Promise<LiveResult>;
@@ -136,6 +137,7 @@ export function FollowProvider({ children }: { children: ReactNode }) {
     goTo: (index) => withStep((current) => moveFollow(current, index)),
     setWalkInstruction: (value) => withStep((current) => value === current.walkInstruction ? current : { ...current, walkInstruction: value }),
     setRideOverride: (index) => withStep((current) => index === current.rideOverride ? current : { ...current, rideOverride: index }),
+    setRideObservation: (observation) => withStep((current) => recordRideObservation(current, observation)),
     confirmPlatform: (ready) => withStep((current) => ready === current.platformReady ? current : { ...current, platformReady: ready }),
     enableLive, setBackground,
     disableLive: async () => {

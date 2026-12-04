@@ -1,12 +1,20 @@
-import { atSelectedPlatform, descentConfirmed, reachedOnFoot, reliableFix, ridingConfirmed, stagesFor,
-  walkingAdvance, walkingInstructions, type LocationPair } from './navigation';
+import { atSelectedPlatform, descentConfirmed, observeRide, reachedOnFoot, reliableFix, ridingConfirmed, stagesFor,
+  walkingAdvance, walkingInstructions, type LocationPair, type RideObservation } from './navigation';
 import { getStop, platforms, rideVisits, type Reader } from './network';
 import type { FollowSession } from './personal';
 import { predictions, type LiveData } from './realtime';
 
 export function moveFollow(session: FollowSession, index: number) {
   const next = Math.min(stagesFor(session.journey).length, Math.max(0, index));
-  return next === session.index ? session : { ...session, index: next, walkInstruction: 0, platformReady: false, rideOverride: undefined };
+  return next === session.index ? session : { ...session, index: next, walkInstruction: 0,
+    platformReady: false, rideOverride: undefined, rideObservation: undefined };
+}
+
+export function recordRideObservation(session: FollowSession, observation: RideObservation) {
+  const previous = session.rideObservation;
+  if (session.rideOverride !== undefined || previous && (previous.epoch >= observation.epoch || previous.seq > observation.seq ||
+    previous.seq === observation.seq && previous.approaching && !observation.approaching)) return session;
+  return { ...session, rideObservation: observation };
 }
 
 export async function progressFromLocation(session: FollowSession, reader: Reader, live: LiveData, pair: LocationPair, now: number) {
@@ -28,6 +36,9 @@ export async function progressFromLocation(session: FollowSession, reader: Reade
     const other = (await platforms(reader, stop)).filter((place) => place.id !== stop.id);
     return atSelectedPlatform(pair, stop, other, now) ? { ...session, platformReady: true } : session;
   }
-  const visits = await rideVisits(reader, leg.tripId, leg.alightSeq, leg.alightSeq, leg.epoch, leg.date, now, live.trip);
-  return visits[0] && descentConfirmed(pair, leg, visits[0], live.vehicle, now) ? moveFollow(session, session.index + 1) : session;
+  const visits = await rideVisits(reader, leg.tripId, leg.boardSeq, leg.alightSeq, leg.epoch, leg.date, now, live.trip);
+  const exit = visits.at(-1);
+  if (exit?.seq === leg.alightSeq && descentConfirmed(pair, leg, exit, live.vehicle, now)) return moveFollow(session, session.index + 1);
+  const observation = observeRide(leg, visits, pair, now, live.vehicle, session.rideObservation);
+  return observation ? recordRideObservation(session, observation) : session;
 }

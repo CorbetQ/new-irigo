@@ -54,31 +54,103 @@ export function walkingInstructions(parts: WalkPart[]): WalkInstruction[] {
   return groups;
 }
 
-export function ridingPosition(ride: Ride, visits: StopVisit[], now: number, feed?: Feed) {
+type RidePosition = { index: number; live: boolean; approaching: boolean };
+export type RideObservation = { seq: number; epoch: number; approaching: boolean };
+
+export const nextRideStop = (visits: StopVisit[], index: number) =>
+  visits.findIndex((visit, offset) => offset > index && !visit.skipped);
+
+function scheduledRidePosition(visits: StopVisit[], now: number): RidePosition {
   let index = 0;
   for (let i = 1; i < visits.length; i++) {
-    if (visits[i].departure <= now && !visits[i].skipped) index = i;
+    if (visits[i].arrival <= now && !visits[i].skipped) index = i;
   }
+  const stop = visits[index];
+  return { index, live: false, approaching: !!stop && nextRideStop(visits, index) >= 0 &&
+    now > Math.max(stop.departure, stop.arrival + 8) };
+}
+
+function vehicleRidePosition(visits: StopVisit[], vehicle: NonNullable<ReturnType<typeof trackedVehicle>>, now: number): RidePosition | undefined {
+  const sequence = vehicle.currentStopSequence;
+  const at = visits.findIndex((visit) => sequence != null ? visit.seq === sequence : visit.id === vehicle.stopId);
+  if (at >= 0 || (sequence != null && sequence > visits.at(-1)!.seq)) {
+    let index = at < 0 ? visits.length - 1 : at;
+    const approaching = at > 0 && (vehicle.currentStatus !== 1 || visits[at].skipped);
+    if (approaching) index--;
+    while (index > 0 && visits[index].skipped) index--;
+    return { index, live: true, approaching: approaching && nextRideStop(visits, index) >= 0 };
+  }
+  if (vehicle.position) {
+    const point = { lat: vehicle.position.latitude, lon: vehicle.position.longitude };
+    const scheduled = scheduledRidePosition(visits, now);
+    const match = positionNearRoute(visits, point, scheduled.index, 0, visits.length, 32);
+    if (match) return { ...match, live: true };
+  }
+}
+
+export function ridingPosition(ride: Ride, visits: StopVisit[], now: number, feed?: Feed, observed?: RideObservation): RidePosition {
+  const scheduled = scheduledRidePosition(visits, now);
+  if (!visits.length) return scheduled;
   const vehicle = trackedVehicle(feed, ride.tripId, ride.date, now);
-  if (!vehicle || !visits.length) return { index, live: false, approaching: false };
-  const at = visits.findIndex((visit) => vehicle.currentStopSequence != null
-    ? visit.seq === vehicle.currentStopSequence : visit.id === vehicle.stopId);
-  if (at >= 0) {
-    const approaching = vehicle.currentStatus !== 1 && at > 0;
-    return { index: approaching ? at - 1 : at, live: true, approaching };
+  const reportedAt = vehicle?.timestamp ?? feed?.header.timestamp ?? 0;
+  const reported = vehicle && vehicleRidePosition(visits, vehicle, now);
+  const observedIndex = visits.findIndex((visit) => !visit.skipped && visit.seq === observed?.seq);
+  if (!observed || observedIndex < 0) return reported ?? scheduled;
+  const seen = { index: observedIndex, approaching: observed.approaching && nextRideStop(visits, observedIndex) >= 0,
+    live: now - observed.epoch <= 35 };
+  const order = (position: RidePosition) => position.index * 2 + Number(position.approaching);
+  if (reported && order(reported) >= order(seen) && (!seen.live || reportedAt >= observed.epoch - 5)) return reported;
+  if (seen.live) return seen;
+  return order(scheduled) >= order(seen) ? scheduled : seen;
+}
+
+function positionNearRoute(
+  visits: StopVisit[], point: Point, expected: number, first: number, end: number, stopRadius: number, departed = false,
+) {
+  let closestStop: { index: number; score: number } | undefined;
+  for (let index = first; index < end; index++) {
+    if (visits[index].skipped || index === first && departed) continue;
+    const distance = meters(point, visits[index]);
+    const score = distance + Math.abs(index - expected) * 2;
+    if (distance <= stopRadius && score < (closestStop?.score ?? Infinity)) closestStop = { index, score };
   }
-  const last = visits.at(-1)!;
-  if (vehicle.currentStopSequence != null && vehicle.currentStopSequence > last.seq) {
-    return { index: visits.length - 1, live: true, approaching: false };
+  if (closestStop) return { index: closestStop.index, approaching: false };
+
+  let closestSegment: { index: number; score: number } | undefined;
+  let served = first;
+  const lastServed = visits.findLastIndex((stop) => !stop.skipped);
+  for (let index = first; index < end - 1; index++) {
+    const from = visits[index];
+    const to = visits[index + 1];
+    if (!from.skipped) served = index;
+    if (visits[served].skipped || served >= lastServed) continue;
+    const length = meters(from, to);
+    if (length < 15) continue;
+    const fromDistance = meters(point, from);
+    const toDistance = meters(point, to);
+    const along = (fromDistance ** 2 + length ** 2 - toDistance ** 2) / (2 * length);
+    if (along <= 0 || along >= length) continue;
+    const lateral = Math.sqrt(Math.max(0, fromDistance ** 2 - along ** 2));
+    const score = lateral + Math.abs(served - expected) * 3;
+    if (lateral < 45 && score < (closestSegment?.score ?? Infinity)) closestSegment = { index: served, score };
   }
-  const point = vehicle.position;
-  if (point) {
-    const position = { lat: point.latitude, lon: point.longitude };
-    const nearby = visits.filter((visit) => !visit.skipped && Math.abs(visit.departure - now) < 420)
-      .sort((a, b) => meters(position, a) - meters(position, b))[0];
-    if (nearby && meters(position, nearby) < 40) return { index: visits.indexOf(nearby), live: true, approaching: false };
-  }
-  return { index, live: false, approaching: false };
+  return closestSegment && { index: closestSegment.index, approaching: true };
+}
+
+export function observeRide(
+  ride: Ride, visits: StopVisit[], pair: LocationPair | undefined, now: number, feed?: Feed, previous?: RideObservation,
+): RideObservation | undefined {
+  const point = pair?.current;
+  if (!point || !reliableFix(point, now) || point.accuracy > 32 || point.epoch <= (previous?.epoch ?? 0)) return;
+  const hint = ridingPosition(ride, visits, now, feed, previous);
+  const first = Math.max(0, visits.findIndex((visit) => !visit.skipped && visit.seq === previous?.seq));
+  const end = Math.min(visits.length, Math.max(first, hint.index) + 4);
+  const position = positionNearRoute(visits, point, hint.index, first, end, Math.max(19, 30 - point.accuracy / 4),
+    !!previous?.approaching && previous.seq === visits[first]?.seq);
+  if (!position) return;
+  const seq = visits[position.index].seq;
+  if (seq === previous?.seq && position.approaching === previous.approaching && point.epoch - previous.epoch < 15) return;
+  return { seq, approaching: position.approaching, epoch: point.epoch };
 }
 
 export const stopWindow = (visits: StopVisit[], index: number) => visits.slice(index, index + 8);
