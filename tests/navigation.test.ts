@@ -58,21 +58,31 @@ test('le compte à rebours signale seulement une autre ligne au même quai dans 
   assert.equal(result?.route, '7');
 });
 
-test('à bord, la position du véhicule distingue arrêt et approche, avec une fenêtre de sept arrêts', () => {
+test('à bord, la position du véhicule distingue arrêt et approche', () => {
   const now = 1520;
   const feed: Feed = { header: { timestamp: now }, receivedAt: now, entity: [
     { id: 'vehicle', vehicle: { trip: { tripId: 'trip-C', startDate: '20261203' }, currentStopSequence: 16, currentStatus: 1 } },
   ] };
   assert.deepEqual(ridingPosition(ride, visits, now, feed), { index: 5, live: true, approaching: false });
-  assert.equal(stopWindow(visits, 1).length, 8);
-  assert.equal(stopWindow(visits, 5).at(-1)?.seq, 21);
   const vehicle = feed.entity![0].vehicle!;
   vehicle.currentStopSequence = 17;
   vehicle.currentStatus = 2;
   assert.deepEqual(ridingPosition(ride, visits, now, feed), { index: 5, live: true, approaching: true });
   assert.deepEqual(ridingPosition(ride, visits, now + 91, feed), { index: 6, live: false, approaching: true });
+  vehicle.currentStopSequence = undefined;
+  vehicle.currentStatus = undefined;
+  vehicle.stopId = visits[6].id;
+  vehicle.position = { latitude: visits[6].lat, longitude: visits[6].lon };
+  assert.deepEqual(ridingPosition(ride, visits, now, feed), { index: 6, live: true, approaching: false });
   const dwell = visits.map((stop) => stop.seq === 17 ? { ...stop, departure: 1620 } : stop);
   assert.deepEqual(ridingPosition(ride, dwell, 1615), { index: 6, live: false, approaching: false });
+});
+
+test('la frise montre au plus six arrêts et garde la descente en dernière position', () => {
+  assert.deepEqual(stopWindow(visits, 1).map(({ seq }) => seq), [12, 13, 14, 15, 16, 21]);
+  assert.deepEqual(stopWindow(visits, 5).map(({ seq }) => seq), [16, 17, 18, 19, 20, 21]);
+  assert.deepEqual(stopWindow(visits, 10).map(({ seq }) => seq), [21]);
+  assert.deepEqual(stopWindow([], 0), []);
 });
 
 test('la position récente du téléphone détecte le trajet inter-arrêt et l’arrivée malgré un véhicule annoncé en approche', () => {

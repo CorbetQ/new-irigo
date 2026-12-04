@@ -73,6 +73,12 @@ function scheduledRidePosition(visits: StopVisit[], now: number): RidePosition {
 function vehicleRidePosition(visits: StopVisit[], vehicle: NonNullable<ReturnType<typeof trackedVehicle>>, now: number): RidePosition | undefined {
   const sequence = vehicle.currentStopSequence;
   const at = visits.findIndex((visit) => sequence != null ? visit.seq === sequence : visit.id === vehicle.stopId);
+  const point = vehicle.position && { lat: vehicle.position.latitude, lon: vehicle.position.longitude };
+  if (point && at >= 0 && vehicle.currentStatus == null) {
+    // Irigo can report the next stop and coordinates without a stop status.
+    const match = positionNearRoute(visits, point, at, Math.max(0, at - 1), at + 1, 27);
+    if (match) return { ...match, live: true };
+  }
   if (at >= 0 || (sequence != null && sequence > visits.at(-1)!.seq)) {
     let index = at < 0 ? visits.length - 1 : at;
     const approaching = at > 0 && (vehicle.currentStatus !== 1 || visits[at].skipped);
@@ -80,8 +86,7 @@ function vehicleRidePosition(visits: StopVisit[], vehicle: NonNullable<ReturnTyp
     while (index > 0 && visits[index].skipped) index--;
     return { index, live: true, approaching: approaching && nextRideStop(visits, index) >= 0 };
   }
-  if (vehicle.position) {
-    const point = { lat: vehicle.position.latitude, lon: vehicle.position.longitude };
+  if (point) {
     const scheduled = scheduledRidePosition(visits, now);
     const match = positionNearRoute(visits, point, scheduled.index, 0, visits.length, 32);
     if (match) return { ...match, live: true };
@@ -153,7 +158,12 @@ export function observeRide(
   return { seq, approaching: position.approaching, epoch: point.epoch };
 }
 
-export const stopWindow = (visits: StopVisit[], index: number) => visits.slice(index, index + 8);
+export function stopWindow(visits: StopVisit[], index: number) {
+  const destination = visits.at(-1);
+  return destination && visits.length - index > 6
+    ? [...visits.slice(index, index + 5), destination]
+    : visits.slice(index);
+}
 
 export function walkingAdvance(instructions: WalkInstruction[], active: number, point: Point) {
   const current = instructions[active];

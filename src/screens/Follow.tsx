@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, AppState, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -345,6 +345,8 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   const travelling = manual === undefined && progress.approaching && next >= 0;
   const remaining = stops.slice(index + 1).filter((stop) => !stop.skipped).length;
   const exit = stops.at(-1);
+  const shown = stopWindow(stops, index);
+  const omitted = stops.length - index - shown.length;
 
   useEffect(() => {
     if (session && exit?.seq === ride.alightSeq && descentConfirmed(pair, ride, exit, d.live.vehicle, now)) goTo(session.index + 1);
@@ -366,45 +368,49 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
     </View>
     {exit?.skipped ? <Warning text="L’arrêt de descente est annoncé non desservi." /> : null}
     <ScrollView style={styles.grow} contentContainerStyle={styles.timeline}>
-      {visits?.length ? stopWindow(visits, index).map((visit, offset, shown) => {
+      {shown.length ? shown.map((visit, offset) => {
         const destination = visit.seq === ride.alightSeq;
         const current = offset === 0;
-        const focus = travelling ? index + offset === next : current;
+        const focus = travelling ? visit.seq === stops[next]?.seq : current;
         const liveStop = focus && !travelling && progress.live && manual === undefined;
         const note = visit.skipped ? 'Non desservi' : focus && travelling
           ? destination ? 'En route · Descendre au prochain arrêt' : 'En route vers cet arrêt'
           : destination ? 'Descendre ici' : focus ? 'Arrêt actuel' : current ? 'Dernier arrêt' : undefined;
-        return <View key={visit.seq} style={[styles.visit, focus && styles.currentVisit,
-          destination ? { backgroundColor: tone.fill } : focus && { backgroundColor: tone.soft }]}>
-          <View style={styles.rail}>
-            {offset > 0 ? <View style={[styles.railLine, styles.railAbove, { backgroundColor: tint }]} /> : null}
-            {offset < shown.length - 1 ? <View style={[styles.railLine, styles.railBelow, { backgroundColor: tint }]} /> : null}
-            <View style={[styles.railDot, focus && styles.currentDot, {
-              borderColor: tint, backgroundColor: destination ? tone.ink : c.surface,
-            }]}>
-              {liveStop ? <LiveDot color={tint} reduced={reduced} /> : null}
-              {focus && !travelling && !liveStop ? <View style={[styles.railCore, { backgroundColor: tint }]} /> : null}
+        return <Fragment key={visit.seq}>
+          {omitted > 0 && offset === shown.length - 1 ? <View accessible
+            accessibilityLabel={`${omitted} arrêt${omitted > 1 ? 's' : ''} intermédiaire${omitted > 1 ? 's' : ''}`}
+            style={styles.rideGap}>
+            {[0, 1, 2].map((dash) => <View key={dash} style={[styles.rideDash, { backgroundColor: tint }]} />)}
+          </View> : null}
+          <View style={[styles.visit, focus && styles.currentVisit,
+            destination ? { backgroundColor: tone.fill } : focus && { backgroundColor: tone.soft }]}>
+            <View style={styles.rail}>
+              {offset > 0 ? <View style={[styles.railLine, styles.railAbove, { backgroundColor: tint }]} /> : null}
+              {offset < shown.length - 1 ? <View style={[styles.railLine, styles.railBelow, { backgroundColor: tint }]} /> : null}
+              <View style={[styles.railDot, focus && styles.currentDot, {
+                borderColor: tint, backgroundColor: destination ? tone.ink : c.surface,
+              }]}>
+                {liveStop ? <LiveDot color={tint} reduced={reduced} /> : null}
+                {focus && !travelling && !liveStop ? <View style={[styles.railCore, { backgroundColor: tint }]} /> : null}
+              </View>
+              {current && travelling ? <View style={[styles.railTravel, { backgroundColor: c.surface, borderColor: tint }]}>
+                <LiveDot color={tint} reduced={reduced || !progress.live} />
+              </View> : null}
             </View>
-            {current && travelling ? <View style={[styles.railTravel, { backgroundColor: c.surface, borderColor: tint }]}>
-              <LiveDot color={tint} reduced={reduced || !progress.live} />
-            </View> : null}
+            <View style={styles.grow}>
+              <Type kind="heading" style={[styles.visitName, destination && styles.destinationName, focus && styles.currentName,
+                destination && { color: tone.ink }]}>{visit.name}</Type>
+              {note ? <Type kind="small" muted={!destination} style={[styles.visitNote, destination && { color: tone.ink }]}>{note}</Type> : null}
+            </View>
+            {!visit.skipped ? <Type kind="small" muted={!destination} style={[styles.visitTime, destination && { color: tone.ink }]}>{clock(visit.arrival)}</Type> : null}
           </View>
-          <View style={styles.grow}>
-            <Type kind="heading" style={[styles.visitName, destination && styles.destinationName, focus && styles.currentName,
-              destination && { color: tone.ink }]}>{visit.name}</Type>
-            {note ? <Type kind="small" muted={!destination} style={[styles.visitNote, destination && { color: tone.ink }]}>{note}</Type> : null}
-          </View>
-          {!visit.skipped ? <Type kind="small" muted={!destination} style={[styles.visitTime, destination && { color: tone.ink }]}>{clock(visit.arrival)}</Type> : null}
-        </View>;
+        </Fragment>;
       }) : failed || visits ? <Warning text="La liste des arrêts est indisponible." /> : <Loading label="Chargement des arrêts" />}
     </ScrollView>
     <View style={[styles.rideExit, { backgroundColor: tone.soft, borderColor: tint }]}>
       <MapPin size={21} strokeWidth={stroke.activeIcon} color={c.ink} />
-      <View style={styles.grow}><Type kind="body">{ride.to}</Type>
-        {!!remaining && !exit?.skipped ? <Type kind="caption">
-          {`Descendre dans ${remaining} arrêt${remaining > 1 ? 's' : ''}`}
-        </Type> : null}
-      </View>
+      <Type kind="body" style={styles.grow}>{remaining && !exit?.skipped
+        ? `Descendre dans ${remaining} arrêt${remaining > 1 ? 's' : ''}` : ride.to}</Type>
       <IconButton title="Je suis descendu" onPress={() => session && goTo(session.index + 1)} icon={Check} />
     </View>
   </>;
@@ -490,6 +496,8 @@ const styles = StyleSheet.create({
   dot: { width: 11, height: 11, borderRadius: 6 },
   rideHead: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 12, padding: 10, borderRadius: 20, borderWidth: stroke.border, gap: 8 },
   timeline: { paddingHorizontal: 12, paddingVertical: 9 },
+  rideGap: { alignItems: 'center', alignSelf: 'flex-start', marginLeft: 9, width: 40, gap: 5, paddingVertical: 6 },
+  rideDash: { width: stroke.timeline, height: 7, borderRadius: 3.5 },
   visit: { minHeight: 66, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 9, paddingVertical: 9, borderRadius: 18, gap: 12 },
   currentVisit: { minHeight: 88 },
   visitName: { fontSize: 22, letterSpacing: -.45 },
