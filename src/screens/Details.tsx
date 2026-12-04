@@ -1,20 +1,21 @@
 import { useLocalSearchParams, router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Accessibility, CalendarDays, MapPin, Route as RouteIcon, Star } from 'lucide-react-native';
-import { angers, departures, getStop, hasDate, platforms, platformServices, shapePoints } from '../data/network';
+import { Accessibility, CalendarDays, Clock, MapPin, Route as RouteIcon, Star } from 'lucide-react-native';
+import { angers, departures, getStop, hasDate, isRail, platforms, platformServices, shapePoints, type Departure } from '../data/network';
 import { departureDestination, destinationKey } from '../data/destination';
 import { lineItineraries } from '../data/itineraries';
 import { displayLineIds, lineFive, lineFiveDirection, lineFiveDirections } from '../data/line-five';
 import { liveVehicles, noticeState } from '../data/realtime';
 import { useTransit } from '../data/state';
-import { compactDate, parisDate } from '../data/time';
+import { clock, compactDate, parisDate } from '../data/time';
 import { Badge, Button, Card, Chip, Departures, Empty, IconButton, Loading, NetworkError, PageTitle, Row, Screen, Section, Type, Warning } from '../ui/components';
 import { TransitMap } from '../ui/TransitMap';
 import { routeTone, useColors } from '../ui/theme';
 import { BounceIn, useReducedMotion } from '../ui/motion';
 import { NoticeCard } from './Info';
 import { linePage, stopPage, useQuery } from './shared';
+import { OccupancySheet } from './Occupancy';
 
 export function LineDetails() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -26,6 +27,7 @@ export function LineDetails() {
   const [picked, setPicked] = useState('');
   const [atStop, setAtStop] = useState('');
   const [choosing, setChoosing] = useState(false);
+  const [course, setCourse] = useState<Departure>();
   const { value: catalog, failed } = useQuery(() => d.network && id !== lineFive
     ? lineItineraries(d.network.reader, id).then((items) => ({ id, items })) : undefined, [d.network, id]);
   const routes = catalog?.id === id ? catalog.items : undefined;
@@ -73,7 +75,7 @@ export function LineDetails() {
           {selectedStop ? <Button title="Tous les horaires de ce quai" icon={CalendarDays} onPress={() => router.push({
             pathname: '/timetable', params: { stop: selectedStop.id, route: id, itinerary: itinerary.id },
           })} /> : null}
-          {next?.length ? <Departures list={next} now={d.now} routes={d.lineById} /> :
+          {next?.length ? <Departures list={next} now={d.now} routes={d.lineById} onCourse={setCourse} /> :
             next ? <Empty title="Aucun départ dans les six prochaines heures" text="Vous pouvez choisir un autre arrêt ci-dessous." /> : <Loading />}
         </Section>
         <Section title="Arrêts desservis"><Card>{itinerary.stops.map((stop, i) =>
@@ -83,6 +85,7 @@ export function LineDetails() {
         )}</Card></Section>
       </> : routes || failed ? <Empty title="Les arrêts de cette ligne sont indisponibles" /> : <Loading />}
       {notices.length ? <Section title="Infos trafic">{notices.map((notice) => <NoticeCard key={notice.id} notice={notice} />)}</Section> : null}
+      <DepartureOccupancy course={course} onClose={() => setCourse(undefined)} />
     </>}
   </Screen>;
 }
@@ -91,6 +94,7 @@ export function StopDetails() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const d = useTransit();
   const [selected, setSelected] = useState<string>();
+  const [course, setCourse] = useState<Departure>();
   const { value: stop } = useQuery(() => d.network && getStop(d.network.reader, id), [d.network, id]);
   const { value: nearby } = useQuery(() => d.network && stop ? platforms(d.network.reader, stop) : undefined, [d.network, stop]);
   const places = nearby ?? (stop ? [stop] : []);
@@ -116,12 +120,15 @@ export function StopDetails() {
   const notices = d.notices.filter((item) => noticeState(item, d.now) !== 'ended' &&
     (item.general || ids.some((key) => item.stops.includes(key)) || displayLineIds(item.routes).some((key) => lineIds.includes(key))));
   const starred = d.prefs.stops.includes(id);
-  const valid = d.network && hasDate(d.network.info, compactDate(parisDate(d.now)));
+  const info = isRail(id) ? d.network?.reader.rail?.info : d.network?.info;
+  const valid = info && hasDate(info, compactDate(parisDate(d.now)));
   return <Screen details refresh>
     <PageTitle title={stop?.name || 'Arrêt'} back action={stop &&
       <IconButton title={starred ? 'Retirer l’arrêt des favoris' : 'Ajouter l’arrêt aux favoris'} icon={Star} selected={starred} onPress={() => d.toggle('stops', id)} />} />
     {d.loadError ? <NetworkError /> : stop === null ? <Empty title="Cet arrêt est indisponible" /> : !stop ? <Loading /> : <>
       <Button icon={RouteIcon} title="Préparer un trajet depuis cet arrêt" onPress={() => router.push({ pathname: '/journey', params: { stop: id } })} />
+      <Button icon={Clock} title={d.prefs.widgetStop === id ? 'Arrêt du widget de départs' : 'Utiliser cet arrêt dans le widget'}
+        onPress={() => { d.setWidgetStop(id); router.push('/widget-settings'); }} />
       {directions.length > 1 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
         <Chip pressed={!direction} onPress={() => setSelected(undefined)}>Toutes les directions</Chip>
         {directions.map((terminus) => <Chip key={terminus} pressed={direction === terminus}
@@ -129,7 +136,7 @@ export function StopDetails() {
       </ScrollView> : null}
       <Section title="Prochains départs">
         {!valid ? <Warning text="Les horaires enregistrés sont arrivés à expiration." /> : next?.length
-          ? <Departures list={next} routes={d.lineById} now={d.now} />
+          ? <Departures list={next} routes={d.lineById} now={d.now} onCourse={setCourse} />
           : next ? <Empty title="Aucun départ dans les douze prochaines heures" /> : <Loading />}
       </Section>
       <Button title="Voir la fiche horaire" icon={CalendarDays} onPress={() => router.push({
@@ -145,8 +152,15 @@ export function StopDetails() {
         leading={<Badge line={d.lineById.get(route)} fallback={route} />} title={d.lineById.get(route)?.label || `Ligne ${route}`} onPress={() => linePage(route)} />
       )}</Card></Section> : null}
       {notices.length ? <Section title="Infos trafic">{notices.map((notice) => <NoticeCard key={notice.id} notice={notice} />)}</Section> : null}
+      <DepartureOccupancy course={course} onClose={() => setCourse(undefined)} />
     </>}
   </Screen>;
+}
+
+function DepartureOccupancy({ course, onClose }: { course?: Departure; onClose: () => void }) {
+  if (!course?.date) return null;
+  return <OccupancySheet run={{ trip: course.trip, date: course.date, route: course.route }}
+    title={`${clock(course.time)} · ${departureDestination(course.headsign, course.via).name || course.stopName}`} onClose={onClose} />;
 }
 
 const styles = StyleSheet.create({

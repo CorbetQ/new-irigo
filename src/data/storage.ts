@@ -7,7 +7,8 @@ import { compactDate, nowSeconds, parisDate } from './time';
 import { activeFollow } from './personal-store';
 
 const bundled = 'irigo-bundled-v1.db';
-const walking = 'irigo-walking-v3.db';
+const walking = 'irigo-walking-v4.db';
+const railBundle = 'maine-ter-v240.db';
 const pointer = 'active-transit-v1';
 const candidateName = /^irigo-update-\d+\.db$/;
 
@@ -15,12 +16,23 @@ export type LocalNetwork = { reader: Reader; info: Metadata; name: string };
 export { Storage };
 let latest: LocalNetwork | undefined;
 let pinned: { name: string; network: Promise<LocalNetwork> } | undefined;
+let openingRail: Promise<LocalNetwork> | undefined;
 
 function reader(db: SQLite.SQLiteDatabase): Reader {
   return {
     all: (sql, values = []) => db.getAllAsync(sql, values),
     first: (sql, values = []) => db.getFirstAsync(sql, values),
   };
+}
+
+async function loadRail() {
+  openingRail ??= (async () => {
+    await SQLite.importDatabaseFromAssetAsync(railBundle, { assetId: require('../../assets/ter.db') });
+    const r = reader(await SQLite.openDatabaseAsync(railBundle));
+    return { reader: r, info: await metadata(r), name: railBundle };
+  })();
+  try { return await openingRail; }
+  catch { openingRail = undefined; return undefined; }
 }
 
 async function openTransit(name: string): Promise<LocalNetwork> {
@@ -30,6 +42,7 @@ async function openTransit(name: string): Promise<LocalNetwork> {
     const version = await r.first<{ user_version: number }>('PRAGMA user_version');
     const info = await metadata(r);
     if (version?.user_version !== DATA_SCHEMA || !info.start || !info.end) throw new Error('Horaires illisibles');
+    r.rail = await loadRail();
     return { reader: r, info, name };
   } catch (error) {
     await db.closeAsync();
@@ -70,7 +83,8 @@ export async function loadLocal() {
     const followed = (await activeFollow())?.timetableName;
     const directory = new Directory(SQLite.defaultDatabaseDirectory);
     for (const file of directory.list()) {
-      if (file.name === 'irigo-walking-v2.db' || (candidateName.test(file.name) && file.name !== current && file.name !== followed)) {
+      if (['irigo-walking-v2.db', 'irigo-walking-v3.db'].includes(file.name) ||
+        (candidateName.test(file.name) && file.name !== current && file.name !== followed)) {
         await SQLite.deleteDatabaseAsync(file.name);
       }
     }
@@ -110,6 +124,7 @@ export async function retrieveTransit(current: LocalNetwork, signal: AbortSignal
       return null;
     }
     await Storage.setItem(pointer, name);
+    r.rail = current.reader.rail ?? await loadRail();
     latest = { reader: r, info, name };
     return latest;
   } catch (error) {

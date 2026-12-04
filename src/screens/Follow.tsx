@@ -4,8 +4,8 @@ import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import {
-  Accessibility, ArrowDown, ArrowLeft, ArrowRight, Check, Clock, Footprints, List,
-  LocateFixed, Map as MapIcon, MapPin, Radio, TramFront,
+  Accessibility, ArrowDown, ArrowLeft, ArrowRight, Check, Clock, Footprints, List, Route as RouteIcon,
+  LocateFixed, Map as MapIcon, MapPin, Radio, TramFront, UsersRound,
 } from 'lucide-react-native';
 import { useFollow } from '../data/follow-state';
 import { transferFootsteps, type Ride, type Walk, type WalkPart } from '../data/journey';
@@ -17,6 +17,8 @@ import {
 } from '../data/navigation';
 import { angers, departures, getStop, meters, platforms, platformServices, rideVisits, tripTerminus } from '../data/network';
 import { predictions, type Prediction } from '../data/realtime';
+import { alightAlert } from '../data/alight-alert';
+import { journeyDisruption, oneStopBefore } from '../data/trip-timing';
 import { useTransit } from '../data/state';
 import { stationFeatures, stationFrame } from '../data/station-plan';
 import { clock, nowSeconds } from '../data/time';
@@ -26,6 +28,7 @@ import { StationPlan } from '../ui/StationPlan';
 import { TransitMap } from '../ui/TransitMap';
 import { BounceIn, useReducedMotion } from '../ui/motion';
 import { useQuery } from './shared';
+import { OccupancySheet } from './Occupancy';
 
 const headings = { walk: 'À pied', platform: 'À quai', ride: 'À bord' };
 const stageIcons = { walk: Footprints, platform: Clock, ride: TramFront };
@@ -121,11 +124,12 @@ function WalkingMode({ leg, pair, reduced, recenter, platformNext }: ModeProps &
   const { session, setWalkInstruction, goTo } = useFollow();
   const timetable = session?.timetable ?? d.network;
   const wheelchair = !!session?.journey.wheelchair;
+  const walking = session?.journey.walking;
   const [details, setDetails] = useState(false);
   const { value: transfer, failed } = useQuery(() => {
     if (leg.parts || !leg.fromStop || !leg.toStop || !timetable || !d.walking) return;
-    return transferFootsteps(timetable.reader, d.walking, leg.fromStop, leg.toStop, wheelchair).then((value) => value ?? null);
-  }, [timetable, d.walking, leg, wheelchair]);
+    return transferFootsteps(timetable.reader, d.walking, leg.fromStop, leg.toStop, wheelchair, walking).then((value) => value ?? null);
+  }, [timetable, d.walking, leg, wheelchair, walking]);
   const { value: targetStop } = useQuery(() => timetable && !leg.trace?.length && leg.toStop
     ? getStop(timetable.reader, leg.toStop) : undefined, [timetable, leg.toStop, leg.trace?.length]);
   const parts = leg.parts ?? transfer?.parts ?? noParts;
@@ -318,7 +322,7 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
     <View style={styles.actionRow}>
       <IconButton title="Revoir le plan des quais" icon={MapIcon} onPress={() => setShowPlan(true)} />
       <View style={styles.grow}>{predicted.skipped
-        ? <Button title="Chercher un autre départ" icon={ArrowRight} trailing primary onPress={() => router.dismissTo('/journey')} />
+        ? null
         : <Button title="Je suis à bord" icon={ArrowRight} trailing primary onPress={() => session && goTo(session.index + 1)} />}
       </View>
     </View>
@@ -334,6 +338,7 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   const tone = routeTone(line?.color, c.dark);
   const tint = tone.rail;
   const now = Math.max(d.now, nowSeconds());
+  const [occupancy, setOccupancy] = useState(false);
   const { value: visits, failed } = useQuery(() => timetable && rideVisits(
     timetable.reader, ride.tripId, ride.boardSeq, ride.alightSeq, ride.epoch, ride.date, d.now, d.live.trip,
   ), [timetable, ride, d.now, d.live.trip]);
@@ -354,6 +359,11 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
     if (session && exit?.seq === ride.alightSeq && descentConfirmed(pair, ride, exit, d.live.vehicle, now)) goTo(session.index + 1);
     else if (observation) setRideObservation(observation);
   }, [session, exit, pair, ride, d.live.vehicle, now, goTo, observation, setRideObservation]);
+  useEffect(() => {
+    if (session && d.prefs.alight && now >= ride.departure - 30 && oneStopBefore(stops, index, ride.alightSeq)) {
+      void alightAlert(session, ride.to, d.prefs.alight).catch(() => {});
+    }
+  }, [session, d.prefs.alight, stops, index, ride.alightSeq, ride.departure, ride.to, now]);
 
   return <>
     <View style={[styles.rideHead, { backgroundColor: tone.fill, borderColor: c.border }]}>
@@ -415,14 +425,18 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
       <MapPin size={21} strokeWidth={stroke.activeIcon} color={c.ink} />
       <Type kind="body" style={styles.grow}>{remaining && !exit?.skipped
         ? `Descendre dans ${remaining} arrêt${remaining > 1 ? 's' : ''}` : ride.to}</Type>
+      <IconButton title="Signaler l’affluence à bord" icon={UsersRound} onPress={() => setOccupancy(true)} />
       <IconButton title="Je suis descendu" onPress={() => session && goTo(session.index + 1)} icon={Check} />
     </View>
+    {occupancy ? <OccupancySheet run={{ trip: ride.tripId, date: ride.date, route: ride.route }}
+      title={ride.headsign || ride.to} canReport={now >= ride.departure - 120 && now <= ride.arrival + 360}
+      onClose={() => setOccupancy(false)} /> : null}
   </>;
 }
 
 export function FollowScreen() {
   const c = useColors();
-  const { lineById } = useTransit();
+  const { lineById, live, now, network } = useTransit();
   const follow = useFollow();
   const { session } = follow;
   const stages = session ? stagesFor(session.journey) : [];
@@ -435,6 +449,31 @@ export function FollowScreen() {
   const color = stage?.kind === 'walk' ? c.turquoise : tone?.fill ?? c.lime;
   const modeInk = tone?.ink ?? c.popInk;
   const mode = { pair, reduced, recenter };
+  const disruption = session && journeyDisruption(session, live.trip, now);
+  const [replanError, setReplanError] = useState(false);
+
+  async function replan() {
+    if (!session || !stage) return;
+    const timetable = session.timetable ?? network;
+    try {
+      const location = reliableFix(pair?.current, now) ? pair?.current : undefined;
+      const id = stage.kind === 'walk' ? stage.leg.fromStop : stage.kind === 'ride'
+        ? undefined : stage.leg.boardStop;
+      const nearby = id && timetable ? await getStop(timetable.reader, id) : undefined;
+      const origin = location && stage.kind !== 'ride' ? { ...location, name: 'Ma position' }
+        : nearby ? { ...nearby, stop: nearby.id } : undefined;
+      let stop = location && stage.kind !== 'ride' ? undefined : nearby?.id;
+      if (stage.kind === 'ride' && timetable) {
+        const leg = stage.leg;
+        const visits = await rideVisits(timetable.reader, leg.tripId, leg.boardSeq, leg.alightSeq, leg.epoch, leg.date, now, live.trip);
+        const progress = ridingPosition(leg, visits, now, live.vehicle, session.rideObservation);
+        const next = nextRideStop(visits, session.rideOverride ?? progress.index);
+        stop = (progress.approaching && next >= 0 ? visits[next] : visits[session.rideOverride ?? progress.index])?.id;
+      }
+      router.push({ pathname: '/journey', params: { replan: session.id, ...(stop ? { stop } : {}),
+        ...(origin && !stop ? { fromLat: String(origin.lat), fromLon: String(origin.lon) } : {}) } });
+    } catch { setReplanError(true); }
+  }
 
   return <SafeAreaView style={[styles.screen, { backgroundColor: c.bg }]}>
     <View style={styles.header}>
@@ -454,6 +493,11 @@ export function FollowScreen() {
         <IconButton title="Suivi en direct" icon={Radio} selected={session?.liveMode !== 'off'} onPress={() => router.push('/live-settings')} />
       </View> : <View style={styles.headerSpace} />}
     </View>
+    {disruption && stage ? <View style={styles.alternative}>
+      <Warning text={disruption} />
+      <Button title="Chercher un plan B" icon={RouteIcon} onPress={() => void replan()} />
+      {replanError ? <Warning text="Le point de départ n’a pas pu être déterminé. Réessaie." /> : null}
+    </View> : null}
     {!stage ? <View style={styles.finish}>
       <Type kind="title" style={styles.centerText}>{session ? 'Bien arrivé !' : 'Aucun trajet en cours'}</Type>
       <Button primary icon={session ? Check : ArrowRight} title={session ? 'Terminer le suivi' : 'Choisir un itinéraire'}
@@ -520,4 +564,5 @@ const styles = StyleSheet.create({
   railCore: { width: 11, height: 11, borderRadius: 6 },
   rideExit: { flexDirection: 'row', alignItems: 'center', padding: 10, marginHorizontal: 12, borderRadius: 19, borderWidth: stroke.border, gap: 10 },
   finish: { flex: 1, justifyContent: 'center', padding: 20, gap: 18 },
+  alternative: { paddingHorizontal: 12, paddingBottom: 8, gap: 6 },
 });

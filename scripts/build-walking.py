@@ -254,12 +254,16 @@ def transfers(edges, origin, access, platforms, wheelchair=False):
                 heappush(heap, (new, end))
 
 
-def build(pbf, transit, output, source_url):
+def build(pbf, transit, output, source_url, rail=None):
     with sqlite3.connect(transit) as source:
         stops = list(source.execute("SELECT id, lon, lat FROM stops"))
     if not stops:
         raise ValueError("Aucun arrêt dans le GTFS")
     lons, lats = zip(*[(lon, lat) for _, lon, lat in stops])
+    if rail:
+        with sqlite3.connect(rail) as trains:
+            stops.extend(trains.execute("SELECT id, lon, lat FROM stops WHERE lon BETWEEN ? AND ? AND lat BETWEEN ? AND ?",
+                                        (min(lons) - .02, max(lons) + .02, min(lats) - .02, max(lats) + .02)))
     ways = WalkingWays((min(lons) - .055, min(lats) - .038, max(lons) + .055, max(lats) + .038), stops)
     ways.apply_file(str(pbf), locations=True, idx="flex_mem")
     if len(ways.nodes) < 1000:
@@ -281,7 +285,7 @@ def build(pbf, transit, output, source_url):
     pending.unlink(missing_ok=True)
     with sqlite3.connect(pending) as db:
         db.executescript("""
-            PRAGMA user_version=3;
+            PRAGMA user_version=4;
             CREATE TABLE node (id INTEGER PRIMARY KEY, lon REAL NOT NULL, lat REAL NOT NULL, gx INTEGER NOT NULL, gy INTEGER NOT NULL);
             CREATE TABLE edge (src INTEGER NOT NULL, dst INTEGER NOT NULL, meters INTEGER NOT NULL, kind INTEGER NOT NULL, access INTEGER NOT NULL, PRIMARY KEY(src,dst)) WITHOUT ROWID;
             CREATE TABLE platform (stop TEXT PRIMARY KEY, node INTEGER NOT NULL, meters INTEGER NOT NULL, lon REAL NOT NULL, lat REAL NOT NULL);
@@ -323,7 +327,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pbf", type=Path)
     parser.add_argument("--transit", type=Path, default=Path("assets/transit.db"))
+    parser.add_argument("--rail", type=Path)
     parser.add_argument("--output", type=Path, default=Path("assets/walking.db"))
     parser.add_argument("--source", default="https://download.geofabrik.de/europe/france/pays-de-la-loire-latest.osm.pbf")
     args = parser.parse_args()
-    build(args.pbf, args.transit, args.output, args.source)
+    build(args.pbf, args.transit, args.output, args.source, args.rail)

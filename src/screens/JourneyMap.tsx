@@ -3,23 +3,26 @@ import { useMemo } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Journey, Place } from '../data/journey';
-import { journeyBounds, journeyMap } from '../data/journey-map';
+import { journeyBounds, journeyMap, type JourneyMapLeg } from '../data/journey-map';
 import type { Reader } from '../data/network';
 import { useTransit } from '../data/state';
+import type { SavedMap } from '../data/trip-plan';
 import { Badge, Empty, IconButton, Loading, Type } from '../ui/components';
 import { useReducedMotion } from '../ui/motion';
 import { spacing, stroke, useColors } from '../ui/theme';
 import { TransitMap } from '../ui/TransitMap';
 import { useQuery } from './shared';
 
-export function JourneyMap({ journey, timetable, graph, origin, destination, onClose }: {
-  journey: Journey; timetable: Reader; graph: Reader; origin: Place; destination: Place; onClose: () => void;
+export function JourneyMap({ journey, timetable, graph, origin, destination, onClose, saved, offlineMap }: {
+  journey: Journey; timetable?: Reader; graph?: Reader; origin: Place; destination: Place; onClose: () => void;
+  saved?: JourneyMapLeg[]; offlineMap?: SavedMap;
 }) {
   const { lineById } = useTransit();
   const c = useColors();
   const reduced = useReducedMotion();
-  const { value: legs, failed } = useQuery(() => journeyMap(timetable, graph, journey, origin, destination),
-    [timetable, graph, journey, origin, destination]);
+  const { value, failed } = useQuery(() => !saved && timetable && graph ? journeyMap(timetable, graph, journey, origin, destination) : undefined,
+    [timetable, graph, journey, origin, destination, saved]);
+  const legs = saved ?? value;
   const bounds = useMemo(() => journeyBounds([origin, destination, ...(legs?.flatMap(({ path }) => path) ?? [])]),
     [origin, destination, legs]);
   const lines = [...new Set(journey.legs.flatMap((leg) => leg.kind === 'ride' ? [leg.route] : []))];
@@ -33,6 +36,7 @@ export function JourneyMap({ journey, timetable, graph, origin, destination, onC
         : !legs ? <View style={styles.status}><Loading label="Chargement du trajet sur la carte" /></View>
         : <>
           <TransitMap fill center={origin} bounds={bounds} journeyEnds={[origin, destination]} reducedMotion={reduced}
+            offlineStyle={offlineMap?.style} maxZoom={offlineMap?.zoom}
             routes={legs.map(({ path, route, approximate }, index) => {
               const color = route ? lineById.get(route)?.color : undefined;
               return { id: String(index), path, color: color ? `#${color}` : c.primary, dashed: !route || approximate };

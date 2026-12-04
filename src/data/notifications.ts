@@ -2,12 +2,15 @@ import * as BackgroundTask from 'expo-background-task';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
-import { claimTraffic, releaseTraffic } from './personal-store';
+import { claimTraffic, releaseTraffic, tripPlans } from './personal-store';
 import { preferencesKey, readPreferences, type Preferences } from './preferences';
 import { fetchFeed, isFresh, type Feed } from './realtime';
 import { Storage, transitForFollow } from './storage';
 import { nowSeconds } from './time';
-import { favoritePlatforms, noticeFingerprint, trafficCandidates } from './traffic';
+import { favoritePlatforms, noticeFingerprint, trafficCandidates, trafficDirections, trafficWindow } from './traffic';
+import { updateTripReminders } from './trip-reminders';
+import { departureWidget } from './widget-departures';
+import { publishDepartures } from './native-widget';
 
 const TRAFFIC_TASK = 'maine-alertes-trafic-v1';
 const TRAFFIC_CHANNEL = 'irigo-traffic';
@@ -41,10 +44,18 @@ async function withPlatforms(prefs: Preferences) {
   catch { return prefs; }
 }
 
+async function eligibleTraffic(feed: Feed | undefined, prefs: Preferences, now: number) {
+  if (prefs.traffic !== 'custom') return trafficCandidates(feed, await withPlatforms(prefs), now);
+  const rules = (prefs.trafficRules ?? []).filter((rule) => trafficWindow(rule, now));
+  if (!rules.length) return [];
+  const directions = await trafficDirections((await transitForFollow()).reader, rules);
+  return trafficCandidates(feed, { ...prefs, trafficRules: rules }, now, directions);
+}
+
 export async function sendTrafficAlerts(feed: Feed | undefined, prefs: Preferences) {
   const now = nowSeconds();
   if (prefs.traffic === 'off' || Platform.OS === 'web' || !isFresh(feed, 'alert', now) || !await notificationsAllowed('traffic')) return;
-  const candidates = trafficCandidates(feed, await withPlatforms(prefs), now);
+  const candidates = await eligibleTraffic(feed, prefs, now);
   if (!candidates.length) return;
   const byKey = new Map(candidates.map((notice) => [noticeFingerprint(notice), notice]));
   const claimed = await claimTraffic([...byKey.keys()], now);
@@ -55,8 +66,8 @@ export async function sendTrafficAlerts(feed: Feed | undefined, prefs: Preferenc
       await releaseTraffic(claimed);
       return;
     }
-    const target = JSON.stringify([latest.lines, latest.stops]) === JSON.stringify([prefs.lines, prefs.stops]) ? null : await withPlatforms(latest);
-    const eligible = target ? new Set(trafficCandidates(feed, target, now).map(noticeFingerprint)) : null;
+    const target = JSON.stringify(latest) === JSON.stringify(prefs) ? null : latest;
+    const eligible = target ? new Set((await eligibleTraffic(feed, target, now)).map(noticeFingerprint)) : null;
     const keys = eligible ? claimed.filter((key) => eligible.has(key)) : claimed;
     await releaseTraffic(claimed.filter((key) => !keys.includes(key)));
     if (!keys.length) return;
@@ -77,6 +88,7 @@ export async function sendTrafficAlerts(feed: Feed | undefined, prefs: Preferenc
 
 async function configureRefresh(enabled: boolean) {
   if (Platform.OS === 'web' || !await TaskManager.isAvailableAsync()) return false;
+  enabled ||= (await tripPlans()).some((plan) => plan.reminder && !plan.reminder.cancelled && plan.reminder.at > nowSeconds());
   const running = await TaskManager.isTaskRegisteredAsync(TRAFFIC_TASK);
   if (!enabled) {
     if (running) await BackgroundTask.unregisterTaskAsync(TRAFFIC_TASK);
@@ -101,12 +113,27 @@ if (Platform.OS !== 'web') {
   TaskManager.defineTask(TRAFFIC_TASK, async () => {
     try {
       const prefs = readPreferences(await Storage.getItem(preferencesKey));
-      if (prefs.traffic !== 'off' && await notificationsAllowed('traffic')) {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 8_000);
-        try { await sendTrafficAlerts(await fetchFeed('alert', controller.signal), prefs); }
-        finally { clearTimeout(timeout); }
-      }
+      const reminders = (await tripPlans()).some((plan) => plan.reminder && !plan.reminder.cancelled && plan.reminder.at > nowSeconds());
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8_000);
+      try {
+        const tasks: Promise<unknown>[] = [];
+        if (prefs.traffic !== 'off' && await notificationsAllowed('traffic')) {
+          tasks.push(fetchFeed('alert', controller.signal).then((feed) => sendTrafficAlerts(feed, prefs)));
+        }
+        if (prefs.widgetStop || reminders) tasks.push((async () => {
+          const feed = await fetchFeed('trip', controller.signal).catch(() => undefined);
+          const now = nowSeconds();
+          if (reminders) await updateTripReminders(feed, now);
+          const selected = prefs.widgetStop;
+          if (selected) {
+            const widget = await departureWidget(await transitForFollow(), selected, feed, now);
+            if (readPreferences(await Storage.getItem(preferencesKey)).widgetStop === selected) await publishDepartures(widget, now);
+          }
+        })());
+        const results = await Promise.allSettled(tasks);
+        if (results.length && results.every((result) => result.status === 'rejected')) return BackgroundTask.BackgroundTaskResult.Failed;
+      } finally { clearTimeout(timeout); }
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch { return BackgroundTask.BackgroundTaskResult.Failed; }
   });

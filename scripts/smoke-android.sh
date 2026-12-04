@@ -63,6 +63,11 @@ adb exec-out screencap -p > build/android-live-board.png
 open_screen app-updates 'Version installée'
 open_screen trips 'Voir mon récap annuel'
 open_screen traffic-settings 'Tout le réseau'
+screen_contains 'Alertes personnalisées'
+open_screen widget-settings 'Arrêt du widget'
+open_screen planned-trips 'Aucun trajet enregistré'
+open_screen outings 'Angers fait le mur'
+adb exec-out screencap -p > build/android-outings.png
 open_screen line/09 'Écouflant Éventard'
 open_screen line/05a 'AquaVita · Sens A'
 open_screen line/05b 'AquaVita · Sens B'
@@ -76,6 +81,12 @@ screen_contains 'Heure du départ'
 tap_label 'Heure du départ'
 screen_contains 'android:id/button1'
 adb shell input keyevent KEYCODE_BACK
+screen_contains 'Arriver avant'
+tap_label 'Arriver avant'
+screen_contains 'Marge avant l’arrivée'
+adb exec-out screencap -p > build/android-arrive-by.png
+tap_label 'Dernier retour'
+screen_contains 'Date de la soirée'
 
 open_screen places 'Mes lieux'
 open_screen 'place?lat=47.471&lon=-0.552' 'Nom de ce lieu'

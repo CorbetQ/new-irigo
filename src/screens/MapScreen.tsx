@@ -1,17 +1,20 @@
 import { useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { Bookmark, Dices, LocateFixed, MapPin, SlidersHorizontal, X } from 'lucide-react-native';
+import { Bookmark, Dices, LocateFixed, MapPin, Radio, SlidersHorizontal, X } from 'lucide-react-native';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { angers, around, groupStops, meters, shapePoints, variants, type Point } from '../data/network';
-import { liveVehicles } from '../data/realtime';
+import { lineItineraries } from '../data/itineraries';
+import { isFresh, liveVehicles } from '../data/realtime';
 import { usePlaces } from '../data/places-state';
 import { useTransit } from '../data/state';
-import { Card, Empty, IconButton, Row, Section, Type, Warning } from '../ui/components';
+import { Badge, Card, Chip, Empty, IconButton, Row, Section, Type, Warning } from '../ui/components';
 import { useReducedMotion } from '../ui/motion';
 import { spacing, stroke, useColors } from '../ui/theme';
 import { TransitMap } from '../ui/TransitMap';
 import { stopPage, useQuery } from './shared';
+import { LinePicker } from './LinePicker';
+import { VehicleDetails } from './VehicleDetails';
 
 export function MapScreen() {
   const d = useTransit();
@@ -25,6 +28,22 @@ export function MapScreen() {
   const [recenter, setRecenter] = useState(0);
   const [menu, setMenu] = useState(false);
   const [outside, setOutside] = useState(false);
+  const [vehiclesOn, setVehiclesOn] = useState(true);
+  const [vehicleLine, setVehicleLine] = useState<string>();
+  const [vehicleDirection, setVehicleDirection] = useState<string>();
+  const [choosingLine, setChoosingLine] = useState(false);
+  const [vehicleId, setVehicleId] = useState<string>();
+  const { value: ways } = useQuery(() => d.network && vehicleLine
+    ? lineItineraries(d.network.reader, vehicleLine).then((items) => ({ line: vehicleLine, items })) : undefined, [d.network, vehicleLine]);
+  const directions = ways?.line === vehicleLine ? ways?.items : undefined;
+  const way = directions?.find((item) => item.id === vehicleDirection);
+  const selectedLine = vehicleLine ? d.lineById.get(vehicleLine) : undefined;
+  const { value: selectedTrace } = useQuery(async () => {
+    const active = way ?? directions?.[0];
+    if (!active || !d.network || !vehicleLine) return;
+    const points = await shapePoints(d.network.reader, active.patterns[0]?.shape ?? null);
+    return { id: vehicleLine, direction: vehicleDirection, path: points.length ? points : active.stops, color: `#${selectedLine?.color || '6224B9'}` };
+  }, [d.network, directions, way, vehicleLine, vehicleDirection, selectedLine]);
   const { value: stops } = useQuery(() => d.network && around(d.network.reader, view, 3700), [d.network, view.lat, view.lon]);
   const { value: shapes } = useQuery(() => {
     const db = d.network?.reader;
@@ -53,10 +72,17 @@ export function MapScreen() {
     });
   }
   const openPlace = (id: string) => router.push({ pathname: '/place', params: { id } });
-  const vehicles = liveVehicles(d.live.vehicle, d.now).filter((vehicle) => meters(view, vehicle) < 5200);
+  const trips = way?.tripIds ?? (directions && vehicleLine ? new Set(directions.flatMap((item) => [...item.tripIds])) : undefined);
+  const vehicles = vehiclesOn ? liveVehicles(d.live.vehicle, d.now, vehicleLine, trips)
+    .filter((vehicle) => vehicleLine || meters(view, vehicle) < 5200)
+    .map((vehicle) => ({ ...vehicle, color: `#${d.lineById.get(vehicle.route ?? '')?.color || 'FF9C5C'}` })) : [];
+  const selected = vehicles.find(({ id }) => id === vehicleId);
+  const trace = selectedTrace && selectedTrace.id === vehicleLine && selectedTrace.direction === vehicleDirection ? selectedTrace : undefined;
   return <View style={[styles.root, { backgroundColor: c.map }]}>
-    <TransitMap fill center={center} recenter={recenter} reducedMotion={reducedMotion} stops={stops?.slice(0, 320)} routes={shapes}
-      vehicles={vehicles} position={d.position} places={places} onStop={stopPage} onPlace={openPlace} onPan={pan} onPin={add} />
+    <TransitMap fill center={center} recenter={recenter} reducedMotion={reducedMotion} stops={stops?.slice(0, 320)}
+      routes={trace ? [trace] : shapes} vehicles={vehicles} position={d.position} places={places}
+      onStop={stopPage} onPlace={openPlace} onPan={pan} onPin={add} onVehicle={setVehicleId} />
+    {selected && !menu ? <VehicleDetails vehicle={selected} onClose={() => setVehicleId(undefined)} /> : null}
     <View style={[styles.options, { top: insets.top + spacing.md }]}>
       <IconButton title="Options de la carte" icon={SlidersHorizontal} onPress={() => setMenu(true)} />
     </View>
@@ -79,7 +105,29 @@ export function MapScreen() {
             </Card>
             {outside ? <Warning text="Ta position est en dehors de la zone Irigo affichée." /> : null}
             {d.positionState === 'error' || d.positionState === 'denied' ? <Warning text="Ta position est indisponible." /> : null}
-            {vehicles.length ? <Type kind="small" muted>Les points orange indiquent des véhicules en temps réel.</Type> : null}
+            <Section title="Véhicules en direct">
+              <Card>
+                <Row icon={Radio} title={vehiclesOn ? 'Afficher les véhicules' : 'Véhicules masqués'}
+                  subtitle={!isFresh(d.live.vehicle, 'vehicle', d.now) ? 'Positions en direct indisponibles' : undefined}
+                  trailing={<Chip pressed={vehiclesOn} onPress={() => setVehiclesOn(!vehiclesOn)}>{vehiclesOn ? 'Activé' : 'Désactivé'}</Chip>} />
+                {vehiclesOn ? <Row divider leading={selectedLine ? <Badge line={selectedLine} /> : undefined}
+                  title={selectedLine?.label || 'Toutes les lignes'} subtitle="Filtrer par ligne"
+                  onPress={() => setChoosingLine(!choosingLine)} /> : null}
+              </Card>
+              {vehiclesOn && choosingLine ? <>
+                <Chip onPress={() => { setVehicleLine(undefined); setVehicleDirection(undefined); setChoosingLine(false); }}>Toutes les lignes</Chip>
+                <LinePicker onPick={(line) => { setVehicleLine(line); setVehicleDirection(undefined); setVehicleId(undefined); setChoosingLine(false); }} />
+              </> : null}
+              {vehiclesOn && directions?.length ? <View style={styles.filters}>
+                <Chip pressed={!vehicleDirection} onPress={() => setVehicleDirection(undefined)}>Toutes directions</Chip>
+                {directions.map(({ id, label }) => <Chip key={id} pressed={vehicleDirection === id} onPress={() => setVehicleDirection(id)}>{label}</Chip>)}
+              </View> : null}
+              {vehiclesOn && vehicleLine ? <Chip onPress={() => {
+                if (!trace?.path.length) return;
+                const point = trace.path[Math.floor(trace.path.length / 2)];
+                setCenter(point); setRecenter((value) => value + 1); setMenu(false);
+              }}>Voir sur la carte</Chip> : null}
+            </Section>
             <Section title="Arrêts dans la zone affichée">
               {stops?.length ? <Card>{groupStops(stops, 8).map((stop, i) => <Row key={stop.id} icon={MapPin} divider={i > 0}
                 title={stop.name} onPress={() => { setMenu(false); stopPage(stop.id); }} />)}</Card> : <Empty title="Aucun arrêt dans cette zone" />}
@@ -99,4 +147,5 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm,
     paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   menu: { gap: spacing.md, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

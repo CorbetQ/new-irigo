@@ -9,7 +9,7 @@ export const endpoints = {
 } as const;
 
 type FeedKind = keyof typeof endpoints;
-type Descriptor = { tripId?: string; startDate?: string; routeId?: string; scheduleRelationship?: number };
+type Descriptor = { tripId?: string; startDate?: string; routeId?: string; directionId?: number; scheduleRelationship?: number };
 type StopTimeEvent = { time?: number; delay?: number };
 type Update = {
   trip: Descriptor; timestamp?: number; delay?: number;
@@ -18,7 +18,7 @@ type Update = {
   }[];
 };
 type Translation = { translation?: { text: string; language?: string }[] };
-type Selector = { routeId?: string; stopId?: string; trip?: Descriptor };
+export type Selector = { routeId?: string; stopId?: string; directionId?: number; trip?: Descriptor };
 type Vehicle = {
   trip?: Descriptor; vehicle?: { id?: string; label?: string }; timestamp?: number;
   stopId?: string; currentStopSequence?: number; currentStatus?: number;
@@ -38,7 +38,7 @@ export type LiveData = Partial<Record<FeedKind, Feed>>;
 export type Notice = {
   id: string; title: string; description: string; url?: string;
   periods: { start?: number; end?: number }[];
-  routes: string[]; stops: string[]; general: boolean; category: string;
+  routes: string[]; stops: string[]; general: boolean; category: string; selectors?: Selector[];
 };
 
 const feedType = Root.fromJSON(descriptor).lookupType('transit_realtime.FeedMessage');
@@ -125,7 +125,8 @@ export function getNotices(feed?: Feed): Notice[] {
     const stops = [...new Set(selectors.flatMap((item) => item.stopId ?? []))];
     return [{
       id, title, description, url: /^https:\/\//.test(url) ? url : undefined, periods: alert.activePeriod ?? [],
-      routes, stops, general: !routes.length && !stops.length, category: noticeCategory(alert.cause, `${title} ${description}`),
+      routes, stops, general: !selectors.some((item) => item.routeId || item.stopId || item.trip?.tripId || item.trip?.routeId),
+      category: noticeCategory(alert.cause, `${title} ${description}`), selectors,
     }];
   });
 }
@@ -143,11 +144,14 @@ export function liveVehicles(feed: Feed | undefined, now: number, line?: string,
   return (feed?.entity ?? []).flatMap(({ id, vehicle, isDeleted }) => {
     const p = vehicle?.position;
     if (!vehicle || !p || isDeleted || (service.route && vehicle.trip?.routeId !== service.route) ||
-      (service.direction !== null && !tripIds?.has(vehicle.trip?.tripId ?? '')) ||
+      (tripIds && !tripIds.has(vehicle.trip?.tripId ?? '')) ||
+      (service.direction !== null && !tripIds && vehicle.trip?.directionId !== service.direction) ||
       (vehicle.timestamp && Math.abs(now - vehicle.timestamp) > maxAge.vehicle) ||
       !Number.isFinite(p.latitude) || !Number.isFinite(p.longitude) ||
       p.latitude < 47.15 || p.latitude > 47.8 || p.longitude < -1 || p.longitude > 0) return [];
-    return [{ id, lat: p.latitude, lon: p.longitude, route: line ?? vehicle.trip?.routeId }];
+    return [{ id, lat: p.latitude, lon: p.longitude, route: line ?? vehicle.trip?.routeId,
+      trip: vehicle.trip?.tripId, date: vehicle.trip?.startDate, stop: vehicle.stopId,
+      seq: vehicle.currentStopSequence, status: vehicle.currentStatus }];
   });
 }
 

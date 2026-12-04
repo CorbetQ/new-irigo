@@ -3,11 +3,14 @@ import { BellOff, LocateFixed, Radio, Settings2, Square } from 'lucide-react-nat
 import { useState } from 'react';
 import { Alert, Linking, Platform, StyleSheet, View } from 'react-native';
 import { useFollow } from '../data/follow-state';
+import { useTransit } from '../data/state';
+import { allowNotifications } from '../data/notifications';
 import { stagesFor } from '../data/navigation';
 import { Button, Card, Chip, Empty, PageTitle, Row, Screen, Type, Warning } from '../ui/components';
 
 export function LiveSettings() {
   const follow = useFollow();
+  const { prefs, setAlight } = useTransit();
   const { session } = follow;
   const [busy, setBusy] = useState(false);
   const [permission, setPermission] = useState(false);
@@ -48,6 +51,15 @@ export function LiveSettings() {
 
   return <Screen details>
     <PageTitle title="Suivi en direct" back />
+    <Card>
+      <Row title="Rappel un arrêt avant la descente" subtitle="En arrière-plan, le rappel s’affiche en notification si le suivi avec position est activé." />
+      <View style={styles.choices}>{([['off', 'Désactivé'], ['vibration', 'Vibration'], ['voice', 'Voix']] as const).map(([id, label]) =>
+        <Chip key={id} pressed={(prefs.alight ?? 'off') === id} onPress={() => {
+          setAlight(id);
+          if (id !== 'off') void allowNotifications('journey').catch(() => {});
+        }}>{label}</Chip>
+      )}</View>
+    </Card>
     {!active ? <Empty title="Aucun trajet en cours" action="Chercher un itinéraire" onPress={() => router.dismissTo('/journey')} /> : <>
       <Card><Row icon={Radio} title={Platform.OS === 'ios' ? 'Activité en direct' : 'Live Update'}
         subtitle="L’étape en cours et l’heure du prochain départ sur l’écran verrouillé."
@@ -68,4 +80,7 @@ export function LiveSettings() {
   </Screen>;
 }
 
-const styles = StyleSheet.create({ stop: { alignItems: 'flex-start' } });
+const styles = StyleSheet.create({
+  stop: { alignItems: 'flex-start' },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', padding: 12, gap: 8 },
+});

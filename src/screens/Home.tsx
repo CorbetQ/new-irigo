@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ArrowRight, ArrowUpRight, Dices, LocateFixed, MapPin, Search, Star, TramFront } from 'lucide-react-native';
+import { ArrowRight, ArrowUpRight, Dices, LocateFixed, MapPin, Search, Star, TramFront, Trees } from 'lucide-react-native';
 import { Image, StyleSheet, View } from 'react-native';
 import { useMemo } from 'react';
 import { angers, around, departures, getStop, groupStops, hasDate, meters, shapePoints, variants } from '../data/network';
@@ -59,7 +59,7 @@ export function Home() {
   return <Screen refresh>
     <View style={styles.header}>
       <Image source={require('../../assets/icon.png')} accessibilityIgnoresInvertColors style={styles.logo} />
-      <View style={styles.flex}><Type kind="heading">Maine en route</Type><Type kind="small" muted>Bus et tram à Angers</Type></View>
+      <View style={styles.flex}><Type kind="heading">Maine en route</Type><Type kind="small" muted>Bus, tram et TER à Angers</Type></View>
       <IconButton title="Rechercher un arrêt ou une ligne" icon={Search} onPress={() => router.push('/search')} />
     </View>
 
@@ -71,6 +71,7 @@ export function Home() {
       <View style={styles.heroActions}>
         <Button title="Chercher un itinéraire" icon={ArrowRight} trailing primary onPress={() => router.push('/journey')} />
         <Button title="J’ai de la chance" icon={Dices} onPress={() => router.push('/discover')} />
+        <Button title="Balades à thème" icon={Trees} onPress={() => router.push('/outings')} />
         {session ? <Button title="Reprendre mon trajet" icon={TramFront} onPress={() => router.push('/suivi')} /> : null}
       </View>
     </BounceIn>

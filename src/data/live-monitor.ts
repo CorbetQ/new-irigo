@@ -2,15 +2,18 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { AppState, Platform } from 'react-native';
 import { progressFromLocation } from './follow-progress';
+import { alightAlert } from './alight-alert';
 import { journeyLiveCard, journeyLiveExpiry } from './journey-live-card';
 import { dismissLiveJourney, presentLiveJourney } from './native-journey-live';
-import type { LocationPair } from './navigation';
-import type { Reader } from './network';
+import { ridingPosition, stagesFor, type LocationPair } from './navigation';
+import { rideVisits, type Reader } from './network';
 import { activeFollow, changeFollow } from './personal-store';
 import type { FollowSession } from './personal';
 import { fetchFeed, type LiveData } from './realtime';
-import { transitForFollow } from './storage';
+import { Storage, transitForFollow } from './storage';
+import { preferencesKey, readPreferences } from './preferences';
 import { nowSeconds } from './time';
+import { oneStopBefore } from './trip-timing';
 
 const LOCATION_TASK = 'maine-suivi-localisation-v1';
 let surfaceTail: Promise<unknown> = Promise.resolve();
@@ -118,6 +121,16 @@ if (Platform.OS !== 'web') TaskManager.defineTask<{ locations: Location.Location
       saved?.id === session.id && saved.revision === session.revision ? next : saved);
     if (current?.id !== session.id) return;
     if (current.liveMode === 'off') await stopLiveIfOff();
-    else await publishLive(current, network.reader, live);
+    else {
+      await publishLive(current, network.reader, live);
+      const step = stagesFor(current.journey)[current.index];
+      if (step?.kind !== 'ride') return;
+      const mode = readPreferences(await Storage.getItem(preferencesKey)).alight;
+      if (!mode || mode === 'off') return;
+      const { leg } = step;
+      const visits = await rideVisits(network.reader, leg.tripId, leg.boardSeq, leg.alightSeq, leg.epoch, leg.date, now, live.trip);
+      const index = current.rideOverride ?? ridingPosition(leg, visits, now, live.vehicle, current.rideObservation).index;
+      if (now >= leg.departure - 30 && oneStopBefore(visits, index, leg.alightSeq)) await alightAlert(current, leg.to, mode, true);
+    }
   } catch { /* The previous live card stays available until its stale date. */ }
 });

@@ -36,6 +36,7 @@ jobs:
           name: transit-and-walking
           path: |
             assets/transit.db
+            assets/ter.db
             assets/walking.db
           if-no-files-found: error
           retention-days: 7
@@ -122,6 +123,8 @@ jobs:
             build/android-map.png
             build/android-map-options.png
             build/android-live-board.png
+            build/android-arrive-by.png
+            build/android-outings.png
           if-no-files-found: error
           retention-days: 7
 

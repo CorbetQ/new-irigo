@@ -21,11 +21,14 @@ function Navigation() {
     function open(response: Notifications.NotificationResponse | null) {
       const request = response?.notification.request;
       const kind = request?.content.data?.kind;
-      if (!request || (kind !== 'traffic' && kind !== 'board')) return;
+      if (!request || (kind !== 'traffic' && kind !== 'board' && kind !== 'trip-reminder' && kind !== 'alight')) return;
       const delivery = `${request.identifier}:${response.notification.date}`;
       if (delivery === opened.current) return;
       opened.current = delivery;
-      router.navigate(kind === 'board' ? '/live-boards' : '/infos');
+      if (kind === 'trip-reminder') {
+        const id = request.content.data?.id;
+        router.navigate({ pathname: '/planned-trips', params: typeof id === 'string' ? { id } : undefined });
+      } else router.navigate(kind === 'board' ? '/live-boards' : kind === 'alight' ? '/suivi' : '/infos');
       void Notifications.clearLastNotificationResponseAsync().catch(() => {});
     }
     const sub = Notifications.addNotificationResponseReceivedListener(open);

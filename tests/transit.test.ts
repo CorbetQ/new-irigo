@@ -9,7 +9,7 @@ import { lineItineraries } from '../src/data/itineraries';
 import { planJourney, scan, type Place } from '../src/data/journey';
 import { journeyMap } from '../src/data/journey-map';
 import { boardActivity, boardDirections, type LiveBoard } from '../src/data/live-board';
-import { connections, departures, metadata, platformServices, routes, searchStops, type Connection, type Reader } from '../src/data/network';
+import { connections, departures, getStop, isRail, metadata, platformServices, routes, searchStops, type Connection, type Reader } from '../src/data/network';
 import { decodeFeed, getNotices, isFresh, liveVehicles, noticeState, predictions } from '../src/data/realtime';
 import descriptor from '../src/data/gtfs-realtime-schema.json';
 import { clock, localDeparture, parisDate, serviceDays } from '../src/data/time';
@@ -312,4 +312,33 @@ test('les passages de la 9 restent sur leur direction et les branches gardent le
     assert.ok(filtered.length && filtered.every(({ headsign }) => headsign !== 'SORGES'));
     for (const id of ['10', '11']) assert.ok((await lineItineraries(db, id)).length >= 4);
   } finally { transit.close(); }
+});
+
+test('le calcul combine un TER officiel et le réseau Irigo, avec une correspondance piétonne en gare', async () => {
+  const transit = new DatabaseSync('assets/transit.db', { readOnly: true });
+  const rail = new DatabaseSync('assets/ter.db', { readOnly: true });
+  const graph = new DatabaseSync('assets/walking.db', { readOnly: true });
+  try {
+    const db = reader(transit);
+    const info = await metadata(db);
+    const railReader = reader(rail);
+    db.rail = { reader: railReader, info: await metadata(railReader) };
+    const start = [info.start, db.rail.info.start].sort().at(-1)!.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+    const day = parisDate(localDeparture(start, '12:00'));
+    const weekday = day.dayOfWeek > 5 ? day.add({ days: 8 - day.dayOfWeek }) : day;
+    const from = (await getStop(db, 'ter:StopPoint:OCETrain TER-87484329'))!;
+    const to = (await getStop(db, '1MONP'))!;
+    assert.ok(from && to);
+    const now = localDeparture(weekday.toString(), '07:00');
+    const deadline = now + 2 * 3600;
+    const proposed = await planJourney(db, reader(graph), info, { ...from, stop: from.id }, { ...to, stop: to.id }, now, now,
+      undefined, false, { maxWalkMeters: 900, arriveBy: deadline });
+    const combined = proposed.find(({ legs }) => legs.some((leg) => leg.kind === 'ride' && isRail(leg.route)) &&
+      legs.some((leg) => leg.kind === 'ride' && !isRail(leg.route)));
+    assert.ok(combined);
+    assert.ok(combined.arrival <= deadline);
+    assert.ok(combined.legs.some((leg) => leg.kind === 'walk' && leg.fromStop && isRail(leg.fromStop) && leg.meters > 0));
+    const trains = await departures(db, info, [from.id], now, undefined, undefined, 6);
+    assert.ok(trains.length && trains.every((train) => isRail(train.route) && !train.live && typeof train.date === 'string'));
+  } finally { transit.close(); rail.close(); graph.close(); }
 });

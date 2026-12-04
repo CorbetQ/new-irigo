@@ -156,7 +156,10 @@ export function Row({ icon: Icon, leading, title, subtitle, trailing, onPress, d
     : <View style={style}>{items}</View>;
 }
 
-export function Departures({ list, now, routes, onStop, absolute = false }: { list: Departure[]; now: number; routes: Map<string, Route>; onStop?: (id: string) => void; absolute?: boolean }) {
+export function Departures({ list, now, routes, onStop, onCourse, absolute = false }: {
+  list: Departure[]; now: number; routes: Map<string, Route>; onStop?: (id: string) => void;
+  onCourse?: (item: Departure) => void; absolute?: boolean;
+}) {
   const c = useColors();
   return <Card>{list.map((item, index) => {
     const destination = departureDestination(item.headsign, item.via);
@@ -166,7 +169,7 @@ export function Departures({ list, now, routes, onStop, absolute = false }: { li
       leading={<Badge line={routes.get(item.route)} fallback={item.route} />}
       tint={routeTone(routes.get(item.route)?.color, c.dark).soft}
       title={destination.name || routes.get(item.route)?.label || 'Départ'} subtitle={item.stopName}
-      onPress={onStop ? () => onStop(item.stop) : undefined}
+      onPress={onCourse && item.date && item.time <= now + 7200 ? () => onCourse(item) : onStop ? () => onStop(item.stop) : undefined}
       trailing={<View style={styles.departure}>
         <Type style={{ fontVariant: ['tabular-nums'] }}>{time}</Type>
         {destination.via ? <Type kind="caption" style={styles.via}>{`via ${destination.via}`}</Type> : null}

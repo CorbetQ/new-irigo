@@ -34,12 +34,17 @@ export function Options() {
     </Card></Section>
     <Section title="Mes trajets"><Card>
       <Row icon={History} title="Historique des trajets" onPress={() => router.push('/trips')} />
+      <Row divider icon={Download} title="Trajets enregistrés" subtitle="Cartes hors ligne et rappels de départ"
+        onPress={() => router.push('/planned-trips')} />
       <Row divider icon={Sparkles} title="Mon récap annuel" onPress={() => router.push('/recap')} />
     </Card></Section>
     <Card>
       <Row icon={Bookmark} title="Mes lieux" onPress={() => router.push('/places')} />
       <Row divider icon={Bell} title="Notifications trafic" subtitle={d.prefs.traffic === 'off' ? 'Désactivées'
-        : d.prefs.traffic === 'favorites' ? 'Mes favoris' : 'Tout le réseau'} onPress={() => router.push('/traffic-settings')} />
+        : d.prefs.traffic === 'favorites' ? 'Mes favoris' : d.prefs.traffic === 'custom' ? 'Créneaux personnalisés' : 'Tout le réseau'}
+        onPress={() => router.push('/traffic-settings')} />
+      <Row divider icon={Bell} title="Rappel de descente" onPress={() => router.push('/live-settings')} />
+      <Row divider icon={RadioTower} title="Widget de départs" onPress={() => router.push('/widget-settings')} />
       <Row divider icon={RadioTower} title="Tableau Live" subtitle="Programme les départs de tes lignes" onPress={() => router.push('/live-boards')} />
     </Card>
     <Section title="Mes favoris">
@@ -57,6 +62,8 @@ export function Options() {
         <View style={styles.row}><Button title="Actualiser les horaires" onPress={() => { void d.checkStatic(true); void d.refresh(); }} /></View>
         <Row divider icon={ExternalLink} title="Données Irigo — Angers Loire Métropole" subtitle="Horaires et temps réel · ODbL 1.0"
           onPress={() => open('https://transport.data.gouv.fr/datasets/angers-loire-metropole-reseau-irigo-gtfs-gtfs-rt-siri')} />
+        <Row divider icon={ExternalLink} title="Horaires TER — SNCF" subtitle="Horaires théoriques · ODbL 1.0"
+          onPress={() => open('https://transport.data.gouv.fr/datasets/horaires-sncf')} />
         <Row divider icon={MapPin} title="OpenStreetMap et OpenFreeMap" subtitle="Carte et réseau piéton"
           onPress={() => open('https://www.openstreetmap.org/copyright')} />
         <Row divider icon={TramFront} title="Tickets et abonnements Irigo" onPress={() => open('https://www.irigo.fr/titres-et-tarifs')} />

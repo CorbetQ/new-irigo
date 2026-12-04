@@ -31,6 +31,7 @@ export function Discover() {
   }
   return <Screen details>
     <PageTitle title="J’ai de la chance" back />
+    <Button title="Explorer les balades à thème" icon={Footprints} onPress={() => router.push('/outings')} />
     {communes.length ? <Card><Row icon={MapPin} title={commune || 'Toute l’agglo'}
       subtitle={picking ? 'Fermer le choix de commune' : 'Choisir une commune'} onPress={() => setPicking(!picking)} /></Card> : null}
     {picking ? <>

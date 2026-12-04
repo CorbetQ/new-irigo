@@ -31,11 +31,12 @@ export function normalize(text: string) {
 export const schoolLines = 'Lignes scolaires';
 export const categories = [
   'Tramway', 'Lignes majeures', 'Lignes de proximité', 'Lignes express',
-  'Lignes suburbaines', 'Lignes de nuit', schoolLines, 'Lignes spéciales',
+  'Lignes suburbaines', 'Lignes de nuit', schoolLines, 'Lignes spéciales', 'Trains TER',
 ] as const;
 
 export function category(name: string, mode: number) {
   if (mode === 0) return categories[0];
+  if (mode === 2) return categories[8];
   if (/^[1-4]$/.test(name)) return categories[1];
   if (/^(5[ab]?|[6-9]|1[0-2])$/i.test(name)) return categories[2];
   if (/^E\d+$/i.test(name)) return categories[3];

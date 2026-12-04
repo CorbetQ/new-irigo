@@ -3,6 +3,7 @@ import { splitSavedBoardLine, validBoard, type LiveBoard } from './live-board';
 import { completeTrip, isPoint, splitSavedFollowLines, type CompletedTrip, type FollowSession, type SavedPlace } from './personal';
 import { stagesFor } from './navigation';
 import { nowSeconds } from './time';
+import type { TripPlan } from './trip-plan';
 
 let opening: Promise<SQLite.SQLiteDatabase> | undefined;
 let writeTail: Promise<unknown> = Promise.resolve();
@@ -19,6 +20,8 @@ async function open() {
       CREATE TABLE IF NOT EXISTS active_follow (slot INTEGER PRIMARY KEY CHECK (slot = 1), body TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS traffic_sent (key TEXT PRIMARY KEY NOT NULL, sent INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS live_boards (id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS trip_plans (id TEXT PRIMARY KEY NOT NULL, created INTEGER NOT NULL, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS installation (slot INTEGER PRIMARY KEY CHECK (slot = 1), id TEXT NOT NULL);
     `);
     return db;
   } catch (error) {
@@ -98,6 +101,31 @@ export async function completedTrip(id: string) {
 }
 
 export const deleteHistory = () => transaction((db) => db.runAsync('DELETE FROM completed_trips'));
+
+export async function tripPlans() {
+  return (await (await database()).getAllAsync<{ body: string }>('SELECT body FROM trip_plans ORDER BY created DESC'))
+    .map((row) => JSON.parse(row.body) as TripPlan);
+}
+
+export async function tripPlan(id: string) {
+  return body<TripPlan>(await (await database()).getFirstAsync<{ body: string }>('SELECT body FROM trip_plans WHERE id=?', [id]));
+}
+
+export function writeTripPlan(plan: TripPlan) {
+  return transaction((db) => db.runAsync(`INSERT INTO trip_plans (id, created, body) VALUES (?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET body=excluded.body`, [plan.id, plan.createdAt, JSON.stringify(plan)]));
+}
+
+export const dropTripPlan = (id: string) => transaction((db) => db.runAsync('DELETE FROM trip_plans WHERE id=?', [id]));
+
+export function occupancyReporter() {
+  return transaction(async (db) => {
+    await db.runAsync('INSERT OR IGNORE INTO installation (slot,id) VALUES (1,lower(hex(randomblob(16))) )');
+    const row = await db.getFirstAsync<{ id: string }>('SELECT id FROM installation WHERE slot=1');
+    if (!row) throw new Error('Identifiant de signalement indisponible');
+    return row.id;
+  });
+}
 
 async function getFollow(db: SQLite.SQLiteDatabase) {
   const session = body<FollowSession>(await db.getFirstAsync<{ body: string }>('SELECT body FROM active_follow WHERE slot=1'));

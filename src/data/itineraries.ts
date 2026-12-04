@@ -1,7 +1,7 @@
 import { departureDestination } from './destination';
 import { normalize } from './gtfs';
 import { timetableLine } from './line-five';
-import type { Reader, Stop } from './network';
+import { timetableReader, type Reader, type Stop } from './network';
 
 type Pattern = {
   trip: string;
@@ -58,6 +58,7 @@ function servedStops(patterns: Pattern[]) {
 }
 
 export async function lineItineraries(db: Reader, route: string): Promise<LineItinerary[]> {
+  db = timetableReader(db, route);
   const service = timetableLine(route);
   const bindings = [service.route, service.direction, service.direction];
   const [trips, stops, line] = await Promise.all([

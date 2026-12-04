@@ -1,0 +1,4 @@
+<resources>
+  <string name="maine_departures_widget">Prochains départs</string>
+  <string name="maine_departures_description">Les prochains passages à ton arrêt.</string>
+</resources>

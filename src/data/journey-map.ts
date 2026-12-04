@@ -1,4 +1,4 @@
-import { getStop, meters, shapePoints, variantStops, type Point, type Reader } from './network';
+import { getStop, meters, shapePoints, timetableReader, variantStops, type Point, type Reader } from './network';
 import { walkingTrace, type Journey, type Place } from './journey';
 
 export type JourneyMapLeg = { path: Point[]; route?: string; approximate?: boolean };
@@ -44,7 +44,7 @@ export function journeyMap(db: Reader, graph: Reader, journey: Journey, origin: 
     if (leg.kind === 'ride') {
       const [stops, trip] = await Promise.all([
         variantStops(db, leg.tripId),
-        db.first<{ shape: string | null }>('SELECT shape FROM trips WHERE id = ?', [leg.tripId]),
+        timetableReader(db, leg.tripId).first<{ shape: string | null }>('SELECT shape FROM trips WHERE id = ?', [leg.tripId]),
       ]);
       const board = stops.findIndex(({ seq }) => seq === leg.boardSeq);
       const alight = stops.findIndex(({ seq }) => seq === leg.alightSeq);
@@ -60,7 +60,7 @@ export function journeyMap(db: Reader, graph: Reader, journey: Journey, origin: 
       index === journey.legs.length - 1 ? destination : leg.toStop ? getStop(db, leg.toStop) : null,
     ]);
     if (!from || !to) return { path: [], approximate: true };
-    const trace = await walkingTrace(db, graph, from, to, !!journey.wheelchair).catch(() => undefined);
+    const trace = await walkingTrace(db, graph, from, to, !!journey.wheelchair, journey.walking).catch(() => undefined);
     return trace?.length && trace.length >= 2 ? { path: trace } : { path: [from, to], approximate: true };
   }));
 }

@@ -3,12 +3,13 @@ import { Linking, StyleSheet, View } from 'react-native';
 import { Camera, GeoJSONSource, Layer, Map as NativeMap, type CameraRef, type MapRef, type StyleSpecification } from '@maplibre/maplibre-react-native';
 import type { FeatureCollection, LineString, Point as GeoPoint } from 'geojson';
 import type { Point, Stop } from '../data/network';
+import { mapStyleFor } from '../data/offline-map';
 import { stroke, useColors } from './theme';
 import { Chip, Type } from './components';
 
 type MapLine = { id: string; path: Point[]; color: string; width?: number; opacity?: number; dashed?: boolean };
 type Frame = { center: Point; zoom: number };
-type Vehicle = Point & { id: string };
+type Vehicle = Point & { id: string; color?: string };
 type MapPlace = Point & { id: string; label: string };
 const credits = '© OpenStreetMap · OpenFreeMap';
 const emptyStyle = (color: string): StyleSpecification => ({
@@ -17,12 +18,14 @@ const emptyStyle = (color: string): StyleSpecification => ({
 
 export function TransitMap({
   center, zoom = 13, height = 265, fill = false, stops = [], routes = [], vehicles = [], places = [], position,
-  frame, bounds, journeyEnds, recenter = 0, reducedMotion = false, onStop, onPlace, onPan, onPin,
+  frame, bounds, journeyEnds, recenter = 0, reducedMotion = false, onStop, onPlace, onPan, onPin, onVehicle, offlineStyle, maxZoom = 19,
 }: {
   center: Point; zoom?: number; height?: number; fill?: boolean; stops?: Stop[]; routes?: MapLine[]; vehicles?: Vehicle[];
   frame?: Frame; recenter?: number; reducedMotion?: boolean; position?: Point; places?: MapPlace[];
   bounds?: [number, number, number, number]; journeyEnds?: [Point, Point];
+  offlineStyle?: string; maxZoom?: number;
   onStop?: (id: string) => void; onPlace?: (id: string) => void; onPan?: (point: Point) => void; onPin?: (point: Point) => void;
+  onVehicle?: (id: string) => void;
 }) {
   const c = useColors();
   const camera = useRef<CameraRef>(null);
@@ -44,10 +47,10 @@ export function TransitMap({
   }), [routes]);
   const vehicleFeatures = useMemo<FeatureCollection<GeoPoint>>(() => ({
     type: 'FeatureCollection', features: vehicles.map((vehicle) => ({
-      type: 'Feature', id: vehicle.id, properties: {},
+      type: 'Feature', id: vehicle.id, properties: { id: vehicle.id, color: vehicle.color ?? c.accent },
       geometry: { type: 'Point', coordinates: [vehicle.lon, vehicle.lat] },
     })),
-  }), [vehicles]);
+  }), [vehicles, c.accent]);
   const positionFeature = useMemo<FeatureCollection<GeoPoint>>(() => ({
     type: 'FeatureCollection', features: position ? [{
       type: 'Feature', geometry: { type: 'Point', coordinates: [position.lon, position.lat] }, properties: {},
@@ -82,7 +85,7 @@ export function TransitMap({
     <NativeMap
       ref={map}
       style={StyleSheet.absoluteFill}
-      mapStyle={unavailable ? baseStyle : `https://tiles.openfreemap.org/styles/${c.dark ? 'dark' : 'liberty'}`}
+      mapStyle={unavailable ? baseStyle : offlineStyle ?? mapStyleFor(c.dark)}
       logo={false} attribution={false} scaleBar={false}
       onDidFailLoadingMap={() => setUnavailable(true)}
       onDidFinishLoadingMap={focus}
@@ -92,7 +95,7 @@ export function TransitMap({
         if (onPan) void map.current?.getCenter().then(([lon, lat]) => onPan({ lon, lat })).catch(() => {});
       } : undefined}
     >
-      <Camera ref={camera} initialViewState={bounds ? { bounds, padding } : { center: [view.lon, view.lat], zoom: zoomLevel }} minZoom={9} maxZoom={19} />
+      <Camera ref={camera} initialViewState={bounds ? { bounds, padding } : { center: [view.lon, view.lat], zoom: zoomLevel }} minZoom={offlineStyle ? 8 : 9} maxZoom={maxZoom} />
       <GeoJSONSource id="network-lines" data={routeFeatures}>
         <Layer type="line" id="network-casing" filter={['==', ['get', 'dashed'], false]} paint={{ 'line-width': ['+', ['get', 'width'], 4], 'line-color': c.surface, 'line-opacity': ['get', 'opacity'] }} layout={{ 'line-join': 'round', 'line-cap': 'round' }} />
         <Layer type="line" id="network-path" filter={['==', ['get', 'dashed'], false]} paint={{ 'line-width': ['get', 'width'], 'line-color': ['get', 'color'], 'line-opacity': ['get', 'opacity'] }} layout={{ 'line-join': 'round', 'line-cap': 'round' }} />
@@ -109,9 +112,12 @@ export function TransitMap({
           'circle-color': c.surface, 'circle-stroke-color': c.primary, 'circle-stroke-width': 2.8,
         }} />
       </GeoJSONSource>
-      <GeoJSONSource id="network-vehicles" data={vehicleFeatures}>
+      <GeoJSONSource id="network-vehicles" data={vehicleFeatures} onPress={onVehicle ? (event) => {
+        const id = event.nativeEvent.features[0]?.properties?.id;
+        if (typeof id === 'string') onVehicle(id);
+      } : undefined}>
         <Layer id="vehicle-points" type="circle" paint={{
-          'circle-radius': 5, 'circle-color': c.accent, 'circle-stroke-color': '#503318', 'circle-stroke-width': 1.5,
+          'circle-radius': 7, 'circle-color': ['get', 'color'], 'circle-stroke-color': c.ink, 'circle-stroke-width': 2,
         }} />
       </GeoJSONSource>
       <GeoJSONSource id="saved-places" data={placeFeatures} onPress={onPlace ? (event) => {

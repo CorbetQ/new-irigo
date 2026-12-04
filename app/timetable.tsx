@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { ArrowLeft, ArrowRight } from 'lucide-react-native';
-import { departures, getStop, hasDate, platforms } from '../src/data/network';
+import { departures, getStop, hasDate, isRail, platforms } from '../src/data/network';
 import { destinationKey } from '../src/data/destination';
 import { lineItineraries } from '../src/data/itineraries';
 import { useTransit } from '../src/data/state';
@@ -39,7 +39,8 @@ export default function Timetable() {
     setVisible(35);
     setOffset(offset + delta);
   }
-  const valid = d.network && hasDate(d.network.info, compactDate(day));
+  const info = isRail(id) ? d.network?.reader.rail?.info : d.network?.info;
+  const valid = info && hasDate(info, compactDate(day));
   const next = result?.start === start ? result.list : undefined;
   return <Screen details>
     <PageTitle title="Fiche horaire" subtitle={[stop?.name, branch?.label ?? destination ?? direction].filter(Boolean).join(' · ') || undefined} back />

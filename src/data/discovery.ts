@@ -5,6 +5,7 @@ import { meters, type Reader, type Stop } from './network';
 type PointOfInterest = Place & { id: string; commune: string; category: string; idea: string; source: string };
 const gardens = 'https://www.angers.fr/vivre-a-angers/la-nature-a-angers/les-parcs-et-jardins-publics/patrimoine/parcs-et-jardins/';
 const museums = 'https://musees.angers.fr/lieux/';
+const streetArt = 'https://www.angers.fr/vivre-a-angers/culture/arts-graphiques-et-visuels/echappees-d-art/index.html';
 const angersPlaces = [
   { id: 'chateau', name: 'Château d’Angers', lat: 47.46938, lon: -.55822, category: 'Patrimoine',
     idea: 'Lève les yeux vers les tours de schiste et de tuffeau. À l’intérieur, la tapisserie de l’Apocalypse change d’échelle.',
@@ -33,6 +34,16 @@ const angersPlaces = [
   { id: 'museum', name: 'Muséum des sciences naturelles', lat: 47.47436, lon: -.54704, category: 'Culture',
     idea: 'Un détour pour les curieux de nature, des fossiles aux collections du vivant.',
     source: `${museums}museum-des-sciences-naturelles/index.html` },
+  { id: 'mur-angers', name: 'Le MUR Angers', lat: 47.45880, lon: -.556467, category: 'Street art',
+    idea: 'Au 8 rue Gustave-Mareau, reviens d’une saison à l’autre pour voir le mur changer d’artiste.', source: streetArt },
+  { id: 'okuda', name: 'Fresque d’Okuda', lat: 47.46908, lon: -.55290, category: 'Street art',
+    idea: 'À la placette Saint-Aubin, cherche les aplats de couleur et les formes géométriques de la fresque.',
+    source: 'https://www.angers.fr/actualites-sorties/65601-comment-la-ville-a-change/index.html' },
+  { id: 'hobz', name: 'Fresque de Mr Hobz', lat: 47.471668, lon: -.551041, category: 'Street art',
+    idea: 'Traverse la rue Cordelle pour prendre du recul sur la fresque.',
+    source: 'https://www.destination-angers.com/tourisme/tout-agenda-angers/echappees-dart-decouverte-dune-selection-doeuvres-a-pied-angers-fr-4237276/' },
+  { id: 'sous-station-mitterrand', name: 'Mur de la place François-Mitterrand', lat: 47.476911, lon: -.550674, category: 'Street art',
+    idea: 'Repère les créations du parcours Échappées d’art autour de la sous-station du tramway.', source: streetArt },
 ];
 export const discoveryPlaces: PointOfInterest[] = [
   ...angersPlaces.map((place) => ({ ...place, commune: 'Angers' })),

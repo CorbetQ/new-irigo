@@ -1,12 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { routes, type Point, type Reader, type Route } from './network';
 import { fetchFeed, getNotices, type Feed, type LiveData } from './realtime';
 import { loadLocal, retrieveTransit, Storage, type LocalNetwork } from './storage';
 import { compactDate, nowSeconds, parisDate } from './time';
-import { defaults, preferencesKey, readPreferences, type Preferences, type ThemeMode, type TrafficScope } from './preferences';
+import { defaults, preferencesKey, readPreferences, type AlightAlert, type Preferences, type ThemeMode, type TrafficRule, type TrafficScope } from './preferences';
 import { sendTrafficAlerts, setTrafficRefresh } from './notifications';
+import { updateTripReminders } from './trip-reminders';
+import { departureWidget, emptyWidget } from './widget-departures';
+import { publishDepartures } from './native-widget';
 
 type PositionState = 'idle' | 'busy' | 'denied' | 'error' | 'ready';
 const lastStaticCheck = 'static-check-v1';
@@ -128,8 +131,19 @@ function useDataState() {
   }, [prefs, preferencesLoaded]);
 
   useEffect(() => {
-    if (preferencesLoaded) void setTrafficRefresh(prefs.traffic !== 'off').catch(() => {});
-  }, [preferencesLoaded, prefs.traffic]);
+    if (preferencesLoaded) void setTrafficRefresh(prefs.traffic !== 'off' || !!prefs.widgetStop).catch(() => {});
+  }, [preferencesLoaded, prefs.traffic, prefs.widgetStop]);
+
+  useEffect(() => { void updateTripReminders(live.trip, nowSeconds()).catch(() => {}); }, [live.trip]);
+
+  useEffect(() => {
+    if (!preferencesLoaded || Platform.OS === 'web' || !network) return;
+    let active = true;
+    const now = nowSeconds();
+    const data = prefs.widgetStop ? departureWidget(network, prefs.widgetStop, live.trip, now) : Promise.resolve(emptyWidget);
+    void data.then((widget) => { if (active) return publishDepartures(widget, now); }).catch(() => {});
+    return () => { active = false; };
+  }, [preferencesLoaded, network, prefs.widgetStop, prefs.widgetStop ? live.trip : undefined]);
 
   useEffect(() => {
     if (preferencesLoaded && prefs.traffic !== 'off') {
@@ -168,6 +182,9 @@ function useDataState() {
     setTheme: (theme: ThemeMode) => setPrefs((old) => ({ ...old, theme })),
     setShowSchoolLines: (showSchoolLines: boolean) => setPrefs((old) => ({ ...old, showSchoolLines })),
     setTraffic: (traffic: TrafficScope) => setPrefs((old) => ({ ...old, traffic })),
+    setAlight: (alight: AlightAlert) => setPrefs((old) => ({ ...old, alight })),
+    setTrafficRules: (trafficRules: TrafficRule[]) => setPrefs((old) => ({ ...old, trafficRules })),
+    setWidgetStop: (widgetStop?: string) => setPrefs((old) => ({ ...old, widgetStop })),
     toggle: (type: 'lines' | 'stops', id: string) => setPrefs((old) => ({
       ...old, [type]: old[type].includes(id) ? old[type].filter((value) => value !== id) : [...old[type], id],
     })),

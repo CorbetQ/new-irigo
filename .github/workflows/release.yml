@@ -85,7 +85,7 @@ jobs:
           unzip -tq "$ios"
           cp "$ios" build/release/
           cp docs/donnees.md build/source/transit-and-walking/SOURCES.md
-          (cd build/source/transit-and-walking && zip -q "../../release/Maine-en-route-$RELEASE_TAG-donnees.zip" transit.db walking.db SOURCES.md)
+          (cd build/source/transit-and-walking && zip -q "../../release/Maine-en-route-$RELEASE_TAG-donnees.zip" transit.db walking.db ter.db SOURCES.md)
           (cd build/release && sha256sum ./*.apk ./*.zip > SHA256SUMS.txt)
       - name: Mettre en ligne les téléchargements
         if: env.RELEASE_SIGNED == 'true'

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/maine_departures_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/maine_departures_background"
+  android:orientation="vertical"
+  android:gravity="center_vertical"
+  android:padding="12dp">
+
+  <TextView android:id="@+id/maine_departures_title"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:maxLines="1" android:ellipsize="end" android:text="@string/maine_departures_widget"
+    android:fontFamily="sans-serif-black" android:textColor="#E5FF45" android:textSize="16sp" />
+
+  <TextView android:id="@+id/maine_departures_list"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginTop="4dp" android:maxLines="4" android:ellipsize="end"
+    android:fontFamily="sans-serif-medium" android:textColor="#FFF8F0" android:textSize="13sp"
+    android:lineSpacingExtra="2dp" />
+</LinearLayout>
