@@ -342,13 +342,25 @@ test('le calcul combine un TER officiel et le réseau Irigo, avec une correspond
     const info = await metadata(db);
     const railReader = reader(rail);
     db.rail = { reader: railReader, info: await metadata(railReader) };
-    const start = [info.start, db.rail.info.start].sort().at(-1)!.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
-    const day = parisDate(localDeparture(start, '12:00'));
-    const weekday = day.dayOfWeek > 5 ? day.add({ days: 8 - day.dayOfWeek }) : day;
     const from = (await getStop(db, 'ter:StopPoint:OCETrain TER-87484329'))!;
     const to = (await getStop(db, '1MONP'))!;
     assert.ok(from && to);
-    const now = localDeparture(weekday.toString(), '07:00');
+    // A weekday can have no train service. Select the fixture directly from
+    // the SNCF calendar, independently of the planner and departures under test.
+    const service = rail.prepare(`SELECT d.date FROM dates d
+      JOIN trips t ON t.service = d.service
+      JOIN times a ON a.trip = t.id
+      JOIN times b ON b.trip = t.id AND b.seq > a.seq
+      WHERE d.active = 1 AND d.date BETWEEN ? AND ?
+        AND a.stop = ? AND b.stop = 'ter:StopPoint:OCETrain TER-87484006'
+        AND a.departure >= 7 * 3600 AND b.arrival <= 8 * 3600
+        AND strftime('%w', substr(d.date,1,4)||'-'||substr(d.date,5,2)||'-'||substr(d.date,7,2)) BETWEEN '1' AND '5'
+      ORDER BY d.date LIMIT 1`).get(
+      [info.start, db.rail.info.start].sort()[1], [info.end, db.rail.info.end].sort()[0], from.id,
+    );
+    assert.ok(service, 'Aucun TER matinal de Savennières à Angers dans les calendriers communs');
+    const day = String(service.date).replace(/^(....)(..)(..)$/, '$1-$2-$3');
+    const now = localDeparture(day, '07:00');
     const deadline = now + 2 * 3600;
     const proposed = await planJourney(db, reader(graph), info, { ...from, stop: from.id }, { ...to, stop: to.id }, now, now,
       undefined, false, { maxWalkMeters: 900, arriveBy: deadline });
