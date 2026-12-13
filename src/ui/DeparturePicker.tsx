@@ -3,6 +3,7 @@ import { CalendarDays, Clock3, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { Modal, Platform, StyleSheet, View } from 'react-native';
 import { changeDeparturePart, clock, displayDate, localDeparture, parisDate, zone } from '../data/time';
+import { useReducedMotion } from './motion';
 import { Button, Card, IconButton, Row, Type } from './components';
 import { spacing, stroke, useColors } from './theme';
 
@@ -12,6 +13,7 @@ export function DeparturePicker({ value, now, lastDay, mode = 'depart', onChange
   value: number; now: number; lastDay?: string; mode?: 'depart' | 'arrive' | 'last'; onChange: (value: number) => void; onError: () => void;
 }) {
   const c = useColors();
+  const reduced = useReducedMotion();
   const [dialog, setDialog] = useState<{ part: Part; date: Date }>();
   const start = localDeparture(parisDate(now).toString(), '00:00') * 1000;
   const end = lastDay && /^\d{8}$/.test(lastDay)
@@ -41,7 +43,7 @@ export function DeparturePicker({ value, now, lastDay, mode = 'depart', onChange
       {mode !== 'last' ? <Row divider icon={Clock3} title={clock(value)} subtitle={titles.time}
         accessibilityLabel={`${titles.time} · ${clock(value)}`} onPress={() => choose('time')} /> : null}
     </Card>
-    {dialog ? <Modal visible transparent animationType="fade" onRequestClose={() => setDialog(undefined)}>
+    {dialog ? <Modal visible transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={() => setDialog(undefined)}>
       <View style={styles.overlay}>
         <View accessibilityViewIsModal style={[styles.dialog, { backgroundColor: c.surface, borderColor: c.border }]}>
           <View style={styles.header}>

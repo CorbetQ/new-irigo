@@ -8,7 +8,8 @@ import { getStop } from '../data/network';
 import { useQuery } from './shared';
 import { useTransit } from '../data/state';
 import { clock, displayDate } from '../data/time';
-import { Badge, Button, Card, Chip, Empty, IconButton, PageTitle, Screen, Section, Type, Warning } from '../ui/components';
+import { Badge, Button, Card, Chip, ChipRail, Empty, IconButton, PageTitle, Screen, Section, Type, Warning } from '../ui/components';
+import { BounceIn, useReducedMotion } from '../ui/motion';
 import { stroke, useColors } from '../ui/theme';
 import { affectsFavorites, favoritePlatforms } from '../data/traffic';
 
@@ -35,7 +36,7 @@ export function NoticeCard({ notice }: { notice: Notice }) {
         : start ? `À partir du ${displayDate(start)} à ${clock(start)}` : end ? `Jusqu’au ${displayDate(end)} à ${clock(end)}` : '';
       return label ? <Type key={i} kind="small" muted>{label}</Type> : null;
     })}
-    {notice.description ? <Type kind="small" numberOfLines={expanded ? undefined : 3}>{notice.description}</Type> : null}
+    {notice.description ? <Type kind="small" numberOfLines={expanded || notice.description.length <= 110 ? undefined : 3}>{notice.description}</Type> : null}
     {notice.description.length > 110 ? <Chip pressed={expanded} onPress={() => setExpanded(!expanded)}>{expanded ? 'Réduire le détail' : 'Lire la suite'}</Chip> : null}
     {notice.url ? <Button title="Consulter le détail officiel" icon={ArrowUpRight} trailing onPress={() => void Linking.openURL(notice.url!).catch(() => {})} /> : null}
   </View></Card>;
@@ -47,6 +48,8 @@ export function Info() {
   const { notices, live, now, prefs, lines, network } = useTransit();
   const [filter, setFilter] = useState('Toutes');
   const [favorite, setFavorite] = useState(false);
+  const reduced = useReducedMotion();
+  const [showFilters, setShowFilters] = useState(false);
   const [line, setLine] = useState('');
   const { value: favoriteStops } = useQuery(() => network && favorite && prefs.stops.length
     ? favoritePlatforms(network.reader, prefs.stops) : undefined, [network, favorite, prefs.stops]);
@@ -59,29 +62,38 @@ export function Info() {
   const active = selected.filter((item) => noticeState(item, now) === 'active');
   const upcoming = selected.filter((item) => noticeState(item, now) === 'upcoming');
   const stamp = live.alert?.header.timestamp;
+  const filtered = filter !== 'Toutes' || favorite || !!line;
+  const reset = () => { setFilter('Toutes'); setFavorite(false); setLine(''); setShowFilters(false); };
   return <Screen refresh>
-    <PageTitle title="Infos trafic" subtitle={fresh ? 'État du réseau Irigo' : undefined}
+    <PageTitle title="Infos trafic" subtitle={fresh && stamp ? `Actualisé à ${clock(stamp)}` : undefined}
       action={<IconButton title="Notifications trafic" icon={Bell} selected={prefs.traffic !== 'off'} onPress={() => router.push('/traffic-settings')} />} />
     {!fresh ? <Warning text={stamp ? `Dernières alertes enregistrées le ${displayDate(stamp)} à ${clock(stamp)}. Actualisation indisponible.`
       : 'Les alertes en direct sont indisponibles pour le moment.'} /> : null}
     <View style={styles.filters}>
-      {filters.map((item) => <Chip key={item} pressed={filter === item} onPress={() => setFilter(item)}>{item}</Chip>)}
+      <Chip pressed={!filtered} onPress={reset}>Réseau</Chip>
       <Chip pressed={favorite} onPress={() => setFavorite(!favorite)}>Mes favoris</Chip>
+      <Chip pressed={showFilters || !!line || filter !== 'Toutes'} onPress={() => setShowFilters(!showFilters)}>
+        {showFilters ? 'Fermer' : [line && lines.find((l) => l.id === line)?.name, filter !== 'Toutes' && filter].filter(Boolean).join(' · ') || 'Filtres'}
+      </Chip>
     </View>
-    {relevantLines.size || line ? <Section title="Filtrer par ligne"><View style={styles.filters}>
-      <Chip pressed={!line} onPress={() => setLine('')}>Toutes les lignes</Chip>
-      {lines.filter((item) => relevantLines.has(item.id) || item.id === line).map((item) =>
-        <Chip key={item.id} pressed={line === item.id} onPress={() => setLine(line === item.id ? '' : item.id)}>{item.name}</Chip>
-      )}
-    </View></Section> : null}
-    {active.length ? <Section title="En cours">{active.map((item) => <NoticeCard key={item.id} notice={item} />)}</Section> : null}
-    {upcoming.length ? <Section title="À venir">{upcoming.map((item) => <NoticeCard key={item.id} notice={item} />)}</Section> : null}
+    {showFilters ? <BounceIn identity="filters" reduced={reduced} style={styles.refine}>
+      <ChipRail>{filters.map((item) => <Chip key={item} pressed={filter === item} onPress={() => setFilter(item)}>{item}</Chip>)}</ChipRail>
+      {relevantLines.size || line ? <ChipRail>
+        <Chip pressed={!line} onPress={() => setLine('')}>Toutes les lignes</Chip>
+        {lines.filter((item) => relevantLines.has(item.id) || item.id === line).map((item) =>
+          <Chip key={item.id} pressed={line === item.id} onPress={() => setLine(line === item.id ? '' : item.id)}>{item.name}</Chip>
+        )}
+      </ChipRail> : null}
+    </BounceIn> : null}
+    {active.length ? <Section title={`En cours · ${active.length}`}>{active.map((item) => <NoticeCard key={item.id} notice={item} />)}</Section> : null}
+    {upcoming.length ? <Section title={`À venir · ${upcoming.length}`}>{upcoming.map((item) => <NoticeCard key={item.id} notice={item} />)}</Section> : null}
     {!active.length && !upcoming.length ? <Empty title={fresh ? 'Aucune perturbation signalée' : 'Aucune alerte disponible'}
-      text={filter !== 'Toutes' || favorite || !!line ? 'Aucune alerte ne correspond à ces filtres.' : undefined} /> : null}
+      text={filtered ? 'Aucune alerte ne correspond à ces filtres.' : undefined} action={filtered ? 'Voir tout le réseau' : undefined} onPress={reset} /> : null}
   </Screen>;
 }
 
 const styles = StyleSheet.create({
+  refine: { gap: 8 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   grow: { flex: 1 },
   notice: { padding: 15, gap: 12 },

@@ -1,15 +1,15 @@
 import { useLocalSearchParams, router } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
-import { Accessibility, CalendarDays, Clock, MapPin, Route as RouteIcon, Star } from 'lucide-react-native';
-import { angers, departures, getStop, hasDate, isRail, lineTitle, platforms, platformServices, shapePoints, type Departure } from '../data/network';
+import { View, StyleSheet } from 'react-native';
+import { Accessibility, CalendarDays, Clock, MapPin, Search, Route as RouteIcon, Star } from 'lucide-react-native';
+import { angers, departures, getStop, hasDate, isRail, lineTitle, searchTerm, platforms, platformServices, shapePoints, type Departure } from '../data/network';
 import { departureDestination, destinationKey } from '../data/destination';
 import { lineItineraries } from '../data/itineraries';
 import { displayLineIds, lineFive, lineFiveDirection, lineFiveDirections } from '../data/line-five';
 import { liveVehicles, noticeState } from '../data/realtime';
 import { useTransit } from '../data/state';
 import { clock, compactDate, parisDate } from '../data/time';
-import { Badge, Button, Card, Chip, Departures, Empty, IconButton, Loading, NetworkError, PageTitle, Row, Screen, Section, Type, Warning } from '../ui/components';
+import { Badge, Button, Card, Chip, ChipRail, Departures, Empty, Field, IconButton, Loading, NetworkError, PageTitle, Row, Screen, Section, Type, Warning } from '../ui/components';
 import { TransitMap } from '../ui/TransitMap';
 import { routeTone, useColors } from '../ui/theme';
 import { BounceIn, useReducedMotion } from '../ui/motion';
@@ -27,6 +27,9 @@ export function LineDetails() {
   const tone = routeTone(line?.color, dark);
   const [picked, setPicked] = useState('');
   const [atStop, setAtStop] = useState('');
+  const [picker, setPicker] = useState(false);
+  const [query, setQuery] = useState('');
+  const [allTimes, setAllTimes] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [course, setCourse] = useState<Departure>();
   const { value: catalog, failed } = useQuery(() => d.network && id !== lineFive
@@ -38,7 +41,7 @@ export function LineDetails() {
   const { value: shape } = useQuery(() => d.network && onMap && shapePoints(d.network.reader, onMap.shape)
     .then((points) => ({ trip: onMap.trip, points })), [d.network, onMap]);
   const path = shape?.trip === onMap?.trip && shape?.points.length ? shape.points : onMap?.stops;
-  const { value: result } = useQuery(() => d.network && selectedStop && itinerary && departures(
+  const { value: result, failed: timeError } = useQuery(() => d.network && selectedStop && itinerary && departures(
     d.network.reader, d.network.info, [selectedStop.id], d.now, d.live.trip, id, 6, 12, d.now, undefined, (item) => itinerary.tripIds.has(item.trip),
   ).then((list) => ({ stop: selectedStop.id, itinerary: itinerary.id, list })), [d.network, selectedStop?.id, d.now, d.live.trip, id, itinerary]);
   const next = result?.stop === selectedStop?.id && result?.itinerary === itinerary?.id ? result?.list : undefined;
@@ -53,36 +56,45 @@ export function LineDetails() {
         subtitle={direction.label} leading={<Badge line={d.lineById.get(direction.id)} fallback={direction.name} />}
         onPress={() => linePage(direction.id)} />)}</Card>}
   </Screen>;
-  return <Screen details refresh>
+  return <Screen key={picker ? 'picker' : 'schedule'} details refresh>
     <PageTitle title={rail ? line.name : lineTitle(line)} subtitle={rail ? line.label : line?.category} back
       action={line && <IconButton title={starred ? 'Retirer la ligne des favoris' : 'Ajouter la ligne aux favoris'} icon={Star} selected={starred}
         onPress={() => d.toggle('lines', id)} />} />
     {!line ? d.loadError ? <NetworkError /> : d.network ? <Empty title="Cette ligne est indisponible" /> : <Loading /> : <>
-      {itinerary ? <BounceIn identity={id} reduced={reduced}>
+      {itinerary ? <BounceIn identity={itinerary.id} reduced={reduced}>
         <Card>{choosing ? routes?.map((item, index) =>
           <Row key={item.id} icon={RouteIcon} divider={index > 0} title={item.label} onPress={() => {
-            setPicked(item.id); setAtStop(''); setChoosing(false);
+            setPicked(item.id); setAtStop(''); setChoosing(false); setPicker(false); setQuery(''); setAllTimes(false);
           }} />) : <Row leading={<Badge line={line} />} title={itinerary.label} tint={tone.soft}
           subtitle={routes && routes.length > 1 ? 'Choisir une direction' : undefined}
           onPress={routes && routes.length > 1 ? () => setChoosing(true) : undefined} />}</Card>
       </BounceIn> : null}
       {itinerary ? <>
-        <TransitMap center={path?.[Math.floor(path.length / 2)] ?? angers} zoom={12}
-          stops={itinerary.stops} vehicles={vehicles} onStop={stopPage}
-          routes={path ? [{ id, path, color: `#${line.color || '17634B'}` }] : []} />
-        <Section title="Horaires à l’arrêt">
-          <Type kind="small" muted>{selectedStop?.name}</Type>
-          {selectedStop ? <Button title="Tous les horaires de ce quai" icon={CalendarDays} onPress={() => router.push({
-            pathname: '/timetable', params: { stop: selectedStop.id, route: id, itinerary: itinerary.id },
-          })} /> : null}
-          {next?.length ? <Departures list={next} now={d.now} routes={d.lineById} onCourse={setCourse} /> :
-            next ? <Empty title="Aucun départ dans les six prochaines heures" text="Vous pouvez choisir un autre arrêt ci-dessous." /> : <Loading />}
-        </Section>
-        <Section title="Arrêts desservis"><Card>{itinerary.stops.map((stop, i) =>
-          <Row key={`${stop.id}/${i}`} icon={MapPin} divider={i > 0} title={stop.name}
-            onPress={() => setAtStop(stop.id)}
-            trailing={<Chip pressed={selectedStop?.id === stop.id} onPress={() => stopPage(stop.id)}>Fiche</Chip>} />
-        )}</Card></Section>
+        <Card><Row icon={MapPin} title={selectedStop?.name ?? 'Choisir un arrêt'} subtitle={picker ? 'Fermer le choix' : 'Changer d’arrêt'}
+          onPress={() => { setPicker(!picker); setQuery(''); }} /></Card>
+        {picker ? <BounceIn identity="pick" reduced={reduced} style={styles.list}>
+          <Field icon={Search} value={query} onChangeText={setQuery} placeholder="Nom de l’arrêt" accessibilityLabel="Chercher sur la ligne" autoFocus />
+          <Card>{itinerary.stops.filter((stop) => searchTerm(stop.name).includes(searchTerm(query))).map((stop, i) =>
+            <Row key={`${stop.id}/${i}`} icon={MapPin} divider={i > 0} title={stop.name}
+              tint={stop.id === selectedStop?.id ? tone.soft : undefined}
+              onPress={() => { setAtStop(stop.id); setPicker(false); setAllTimes(false); }} />)}</Card>
+          {!itinerary.stops.some((stop) => searchTerm(stop.name).includes(searchTerm(query))) ? <Type muted>Aucun arrêt trouvé</Type> : null}
+        </BounceIn> : <>
+          <Section title="Prochains départs" action={selectedStop ? <IconButton title="Tous les horaires de ce quai" icon={CalendarDays}
+            onPress={() => router.push({ pathname: '/timetable', params: { stop: selectedStop.id, route: id, itinerary: itinerary.id } })} /> : undefined}>
+            {timeError ? <Warning text="Horaires indisponibles. Tire pour actualiser." /> : next?.length
+              ? <Departures list={allTimes ? next : next.slice(0, 3)} now={d.now} routes={d.lineById} onCourse={setCourse} />
+              : next ? <Empty title="Aucun départ dans les six prochaines heures" action="Choisir un autre arrêt" onPress={() => setPicker(true)} /> : <Loading />}
+            <View style={styles.actions}>
+              {next && next.length > 3 ? <Chip onPress={() => setAllTimes(!allTimes)}>{allTimes ? 'Réduire' : 'Plus de départs'}</Chip> : null}
+              {selectedStop ? <Chip onPress={() => stopPage(selectedStop.id)}>Fiche de l’arrêt</Chip> : null}
+            </View>
+          </Section>
+          <TransitMap center={selectedStop ?? path?.[Math.floor(path.length / 2)] ?? angers} zoom={14} reducedMotion={reduced}
+            stops={itinerary.stops} vehicles={vehicles} onStop={stopPage}
+            routes={path ? [{ id, path, color: `#${line.color || '17634B'}` }] : []} />
+          <Button title="Tous les arrêts de la ligne" icon={RouteIcon} onPress={() => { setPicker(true); setQuery(''); }} />
+        </>}
       </> : routes || failed ? <Empty title="Les arrêts de cette ligne sont indisponibles" /> : <Loading />}
       {notices.length ? <Section title="Infos trafic">{notices.map((notice) => <NoticeCard key={notice.id} notice={notice} />)}</Section> : null}
       <DepartureOccupancy course={course} onClose={() => setCourse(undefined)} />
@@ -93,6 +105,7 @@ export function LineDetails() {
 export function StopDetails() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const d = useTransit();
+  const [allTimes, setAllTimes] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [course, setCourse] = useState<Departure>();
   const { value: stop } = useQuery(() => d.network && getStop(d.network.reader, id), [d.network, id]);
@@ -110,7 +123,7 @@ export function StopDetails() {
   const ids = direction ? [...new Set(services?.filter((service) => service.terminus && destinationKey(service.terminus) === direction).map((service) => service.stop))] : placeIds;
   const shown = direction ? places.filter((platform) => ids.includes(platform.id)) : places;
   const stopKey = ids.join(' ');
-  const { value: result } = useQuery(() => d.network && ids.length
+  const { value: result, failed: timeError } = useQuery(() => d.network && ids.length
     ? departures(d.network.reader, d.network.info, ids, d.now, d.live.trip, undefined, 12, 24, d.now, undefined,
       direction ? (item) => destinationKey(item.headsign) === direction : undefined)
       .then((list) => ({ direction, stopKey, list })) : undefined,
@@ -126,22 +139,26 @@ export function StopDetails() {
     <PageTitle title={stop?.name || 'Arrêt'} back action={stop &&
       <IconButton title={starred ? 'Retirer l’arrêt des favoris' : 'Ajouter l’arrêt aux favoris'} icon={Star} selected={starred} onPress={() => d.toggle('stops', id)} />} />
     {d.loadError ? <NetworkError /> : stop === null ? <Empty title="Cet arrêt est indisponible" /> : !stop ? <Loading /> : <>
-      <Button icon={RouteIcon} title="Préparer un trajet depuis cet arrêt" onPress={() => router.push({ pathname: '/journey', params: { stop: id } })} />
-      <Button icon={Clock} title={d.prefs.widgetStop === id ? 'Arrêt du widget de départs' : 'Utiliser cet arrêt dans le widget'}
-        onPress={() => { d.setWidgetStop(id); router.push('/widget-settings'); }} />
-      {directions.length > 1 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-        <Chip pressed={!direction} onPress={() => setSelected(undefined)}>Toutes les directions</Chip>
+      <View style={styles.actions}>
+        <View style={styles.grow}><Button primary icon={RouteIcon} title="Y aller" onPress={() => router.push({ pathname: '/journey', params: { toStop: id } })} /></View>
+        <View style={styles.grow}><Button title="Partir d’ici" onPress={() => router.push({ pathname: '/journey', params: { stop: id } })} /></View>
+      </View>
+      {directions.length > 1 ? <ChipRail>
+        <Chip pressed={!direction} onPress={() => { setAllTimes(false); setSelected(undefined); }}>Toutes les directions</Chip>
         {directions.map((terminus) => <Chip key={terminus} pressed={direction === terminus}
-          onPress={() => setSelected(terminus)}>{labels.get(terminus) ?? terminus}</Chip>)}
-      </ScrollView> : null}
+          onPress={() => { setAllTimes(false); setSelected(terminus); }}>{labels.get(terminus) ?? terminus}</Chip>)}
+      </ChipRail> : null}
       <Section title="Prochains départs">
-        {!valid ? <Warning text="Les horaires enregistrés sont arrivés à expiration." /> : next?.length
-          ? <Departures list={next} routes={d.lineById} now={d.now} onCourse={setCourse} />
+        {timeError ? <Warning text="Horaires indisponibles. Tire pour actualiser." /> : !valid ? <Warning text="Les horaires enregistrés sont arrivés à expiration." /> : next?.length
+          ? <Departures list={allTimes ? next : next.slice(0, 5)} routes={d.lineById} now={d.now} onCourse={setCourse} />
           : next ? <Empty title="Aucun départ dans les douze prochaines heures" /> : <Loading />}
+        {next && next.length > 5 ? <Chip onPress={() => setAllTimes(!allTimes)}>{allTimes ? 'Réduire' : 'Plus de départs'}</Chip> : null}
       </Section>
       <Button title="Voir la fiche horaire" icon={CalendarDays} onPress={() => router.push({
         pathname: '/timetable', params: { stop: id, all: '1', destination: direction ? labels.get(direction) : undefined },
       })} />
+      <Button icon={Clock} title={d.prefs.widgetStop === id ? 'Arrêt du widget de départs' : 'Utiliser cet arrêt dans le widget'}
+        onPress={() => { d.setWidgetStop(id); router.push('/widget-settings'); }} />
       <Card><Row icon={Accessibility}
         title={shown.length === 1 && shown[0].wheelchair === 1 ? 'Quai accessible' : 'Accessibilité des quais'}
         subtitle={shown.length === 1 ? shown[0].wheelchair === 1 ? 'Quai signalé accessible par Irigo'
@@ -164,5 +181,7 @@ function DepartureOccupancy({ course, onClose }: { course?: Departure; onClose: 
 }
 
 const styles = StyleSheet.create({
-  chips: { gap: 8, paddingRight: 4 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  list: { gap: 10 },
+  grow: { flex: 1, minWidth: 0 },
 });

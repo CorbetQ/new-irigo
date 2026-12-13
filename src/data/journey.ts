@@ -15,7 +15,11 @@ export type Ride = {
   via?: string;
 };
 export type Leg = Walk | Ride;
-export type WalkingPreferences = { maxWalkMeters?: number; avoidObstacles?: boolean };
+export type JourneyPriority = 'balanced' | 'fastest' | 'walking';
+export type WalkingPreferences = {
+  maxWalkMeters?: number; avoidObstacles?: boolean;
+  priority?: JourneyPriority; directOnly?: boolean; transferSeconds?: number; includeRail?: boolean;
+};
 export type Journey = { departure: number; arrival: number; legs: Leg[]; boardings: number; wheelchair?: boolean; walking?: WalkingPreferences };
 export type PlanningOptions = WalkingPreferences & { arriveBy?: number; lastReturn?: boolean; includeRail?: boolean };
 
@@ -28,7 +32,7 @@ type Option = { journey: Journey; walking: number; score: number };
 
 const reach = 1300;
 const maxBoardings = 3;
-const transferSeconds = 55;
+export const minimumTransferSeconds = 55;
 const transferPenalty = 180;
 const walkTime = (length: number, wheelchair: boolean) => Math.ceil(length / (wheelchair ? 1 : 1.25));
 
@@ -172,29 +176,32 @@ function keepLabel(labels: Map<string, Label[]>, stop: string, candidate: Label)
 
 export function scan(
   timetable: Connection[], entrances: Link[], exits: Link[], transfers: Footpath[], from: Place, to: Place,
-  depart: number, labels: Map<string, string>, direct?: Link, wheelchair = false, settings: PlanningOptions = {},
+  depart: number, labels: Map<string, string>, direct?: Link, wheelchair = false, settings: PlanningOptions = {}, notBefore = -Infinity,
 ): Journey[] {
   const walkLimit = settings.maxWalkMeters ?? Infinity;
   const stepFree = wheelchair || settings.avoidObstacles;
-  const ready: Map<string, Label[]>[] = Array.from({ length: maxBoardings + 1 }, () => new Map());
-  const riding: Map<string, { before: Label; ride: Ride }>[] = Array.from({ length: maxBoardings + 1 }, () => new Map());
+  const boardingLimit = settings.directOnly ? 1 : maxBoardings;
+  const transferSeconds = Math.max(minimumTransferSeconds, settings.transferSeconds ?? 0);
+  const ready: Map<string, Label[]>[] = Array.from({ length: boardingLimit + 1 }, () => new Map());
+  const riding: Map<string, { before: Label; ride: Ride }>[] = Array.from({ length: boardingLimit + 1 }, () => new Map());
   const destinations = new Map(exits.map((exit) => [exit.id, exit]));
   const footpaths = new Map<string, Footpath[]>();
-  const best = new Map<number, Option>();
-  let fastest: Option | undefined;
+  // Keep the non-dominated alternatives. A single winner per boarding count
+  // would discard a slower service from a much closer stop on the same line.
+  const frontier: Option[] = [];
   const name = (id: string) => labels.get(id) ?? id;
-  const compare = (a: Option, b: Option) => a.score - b.score || a.journey.arrival - b.journey.arrival ||
-    a.journey.boardings - b.journey.boardings;
+  const { arriveBy, lastReturn, ...preferences } = settings;
   const propose = (legs: Leg[], walking: number, arrival: number, boardings: number) => {
-    if (walking > walkLimit) return;
-    const option = { journey: { departure: legs[0].departure, arrival, legs, boardings, wheelchair,
-      walking: { maxWalkMeters: settings.maxWalkMeters, avoidObstacles: settings.avoidObstacles } },
-      walking, score: arrival + walkTime(walking, wheelchair) + Math.max(0, boardings - 1) * transferPenalty };
-    const previous = best.get(boardings);
-    if (!previous || compare(option, previous) < 0) best.set(boardings, option);
-    if (!fastest || arrival < fastest.journey.arrival || arrival === fastest.journey.arrival && compare(option, fastest) < 0) {
-      fastest = option;
+    if (walking > walkLimit || (arriveBy !== undefined && -arrival < notBefore)) return;
+    if (frontier.some((o) => o.journey.arrival <= arrival && o.journey.boardings <= boardings && o.walking <= walking)) return;
+    for (let index = frontier.length - 1; index >= 0; index--) {
+      const o = frontier[index];
+      if (arrival <= o.journey.arrival && boardings <= o.journey.boardings && walking <= o.walking) frontier.splice(index, 1);
     }
+    frontier.push({
+      journey: { departure: legs[0].departure, arrival, legs, boardings, wheelchair, walking: preferences },
+      walking, score: arrival + walkTime(walking, wheelchair) + Math.max(0, boardings - 1) * transferPenalty,
+    });
   };
   for (const path of transfers) {
     const outgoing = footpaths.get(path.src) ?? [];
@@ -214,7 +221,7 @@ export function scan(
   }
   for (const service of timetable) {
     if (wheelchair && service.vehicleAccess === 2) continue;
-    for (let boardings = 1; boardings <= maxBoardings; boardings++) {
+    for (let boardings = 1; boardings <= boardingLimit; boardings++) {
       let current = riding[boardings].get(service.trip);
       if (current && (current.ride.alightSeq !== service.seq || current.ride.arrival > service.departure)) current = undefined;
       if (service.board && (!stepFree || service.fromAccess !== 2)) {
@@ -264,14 +271,36 @@ export function scan(
       }
     }
   }
-  const options = [...best.values()];
-  if (fastest && !options.includes(fastest)) options.push(fastest);
-  const ranked = options.filter((option) => !options.some((other) => other !== option &&
-    other.journey.arrival <= option.journey.arrival && other.journey.boardings <= option.journey.boardings &&
-    (other.journey.boardings < option.journey.boardings ? other.score <= option.score : other.walking <= option.walking))).sort(compare);
-  const chosen = ranked.slice(0, 3);
-  if (fastest && ranked.includes(fastest) && !chosen.includes(fastest)) chosen[2] = fastest;
-  return chosen.map(({ journey }) => journey);
+  if (!frontier.length) return [];
+  const balanced = (a: Option, b: Option) => a.score - b.score || a.journey.boardings - b.journey.boardings ||
+    a.journey.arrival - b.journey.arrival;
+  const fastest = (a: Option, b: Option) => a.journey.arrival - b.journey.arrival || balanced(a, b);
+  const lessWalking = (a: Option, b: Option) => a.walking - b.walking || fastest(a, b);
+  // In the reverse scan the earliest inverted arrival is the latest departure.
+  const order = lastReturn || settings.priority === 'fastest' ? fastest
+    : settings.priority === 'walking' ? lessWalking : balanced;
+  // A short walk to the opposite platform is preferable to a detour on
+  // the same line, unless walking is the user's explicit priority.
+  const ranked = frontier.filter((candidate) => {
+    if (order === lessWalking || candidate.journey.boardings < 2) return true;
+    const rides = candidate.journey.legs.filter((leg) => leg.kind === 'ride');
+    return !frontier.some((other) => other.journey.boardings < candidate.journey.boardings &&
+      other.journey.arrival <= candidate.journey.arrival &&
+      (other.walking - candidate.walking < 150 || rides.some((ride, i) => ride.route === rides[i - 1]?.route)));
+  }).sort(order);
+  const chosen = [ranked[0]];
+  const first = [...ranked].sort(fastest)[0];
+  const nearby = [...ranked].sort(lessWalking)[0];
+  const directTrip = ranked.find((o) => o.journey.boardings === 1);
+  // Keep the time optimum, a direct service and a meaningful walking alternative.
+  for (const option of [first, directTrip, nearby, ...ranked]) {
+    if (!option || chosen.includes(option) || chosen.length >= 3) continue;
+    if (option !== first && option.journey.arrival > first.journey.arrival + 30 * 60) continue;
+    if (option !== first && chosen.some((o) => o.journey.boardings === option.journey.boardings &&
+      Math.abs(o.walking - option.walking) < 80 && Math.abs(o.journey.arrival - option.journey.arrival) < 120)) continue;
+    chosen.push(option);
+  }
+  return chosen.sort(order).map(({ journey }) => journey);
 }
 
 function reversePath<T extends { trace?: Point[]; parts?: WalkPart[] }>(path: T) {
@@ -291,7 +320,7 @@ export function scanArrival(
   })).sort((a, b) => a.departure - b.departure || b.seq - a.seq);
   const journeys = scan(reversed, exits.map(reversePath), entrances.map(reversePath),
     transfers.map((path) => ({ ...path, src: path.dst, dst: path.src })), to, from, -deadline, labels,
-    direct && reversePath(direct), wheelchair, settings);
+    direct && reversePath(direct), wheelchair, { ...settings, arriveBy: deadline }, notBefore);
   return journeys.map((journey) => {
     const legs: Leg[] = [];
     for (const leg of journey.legs.slice().reverse()) {
@@ -307,8 +336,7 @@ export function scanArrival(
       }
     }
     return { ...journey, legs, departure: legs[0].departure, arrival: legs.at(-1)!.arrival };
-  }).filter((journey) => journey.departure >= notBefore && journey.arrival <= deadline)
-    .sort((a, b) => b.departure - a.departure || a.arrival - b.arrival);
+  }).filter((journey) => journey.departure >= notBefore && journey.arrival <= deadline);
 }
 
 export async function planJourney(
@@ -318,22 +346,46 @@ export async function planJourney(
   const rail = settings.includeRail === false ? undefined : db.rail;
   const network: Reader = settings.includeRail === false && db.rail ? { all: db.all, first: db.first } : db;
   const end = settings.arriveBy ?? departure + 5 * 3600;
-  const [access, exit, paths, local, stops, trains, stations] = await Promise.all([
+  async function timetable(start: number) {
+    const [local, trains] = await Promise.all([
+      connections(db, meta, start, end, live, now),
+      rail ? connections(rail.reader, rail.info, start, end, undefined, now) : [],
+    ]);
+    return trains.length ? [...local, ...trains].sort((a, b) => a.departure - b.departure || a.seq - b.seq) : local;
+  }
+  // Any later trip fits entirely in the suffix containing the first feasible
+  // return. Expand back to the original lower bound when the suffix is empty.
+  let horizon = settings.lastReturn && settings.arriveBy !== undefined ? 4 * 3600 : end - departure;
+  let start = Math.max(departure, end - horizon);
+  const [access, exit, paths, initial, stops, stations] = await Promise.all([
     walkingLinks(graph, network, from, false, wheelchair, to, false, settings),
     walkingLinks(graph, network, to, true, wheelchair, undefined, false, settings),
-    graph.all<Footpath>(wheelchair || settings.avoidObstacles
+    settings.directOnly ? [] : graph.all<Footpath>(wheelchair || settings.avoidObstacles
       ? 'SELECT src, dst, wheelchair_meters AS meters FROM footpath WHERE wheelchair_meters IS NOT NULL'
       : 'SELECT src, dst, meters FROM footpath'),
-    connections(db, meta, departure, end, live, now),
+    timetable(start),
     db.all<{ id: string; name: string }>('SELECT id, name FROM stops'),
-    rail ? connections(rail.reader, rail.info, departure, end, undefined, now) : [],
     rail?.reader.all<{ id: string; name: string }>('SELECT id, name FROM stops') ?? [],
   ]);
-  const timetable = trains.length ? [...local, ...trains].sort((a, b) => a.departure - b.departure || a.seq - b.seq) : local;
   const labels = new Map([...stops, ...stations].map(({ id, name }) => [id, name]));
-  const options = settings.arriveBy === undefined
-    ? scan(timetable, access.links, exit.links, paths, from, to, departure, labels, access.direct, wheelchair, settings)
-    : scanArrival(timetable, access.links, exit.links, paths, from, to, settings.arriveBy, departure, labels, access.direct, wheelchair, settings);
+  const search = (rows: Connection[]) => settings.arriveBy === undefined
+    ? scan(rows, access.links, exit.links, paths, from, to, departure, labels, access.direct, wheelchair, settings)
+    : scanArrival(rows, access.links, exit.links, paths, from, to, settings.arriveBy, departure, labels, access.direct, wheelchair, settings);
+  let options = search(initial);
+  while (!options.length && start > departure) {
+    horizon *= 2;
+    start = Math.max(departure, end - horizon);
+    options = search(await timetable(start));
+  }
+  // Keep up to two minutes at the first platform. Waiting at home before
+  // setting off should not inflate the displayed journey duration.
+  if (settings.arriveBy === undefined) for (const option of options) {
+    const [walk, ride] = option.legs;
+    if (walk?.kind !== 'walk' || ride?.kind !== 'ride') continue;
+    const shift = Math.max(0, ride.departure - walk.arrival - 120);
+    option.legs = [{ ...walk, departure: walk.departure + shift, arrival: walk.arrival + shift }, ...option.legs.slice(1)];
+    option.departure += shift;
+  }
   const trips = new Set(options.flatMap((option) => option.legs.flatMap((leg) => leg.kind === 'ride' && leg.route === '09' ? [leg.tripId] : [])));
   const vias = new Map(await Promise.all([...trips].map(async (trip) => [trip, (await lineNineTripVia(db, trip))?.via] as const)));
   for (const option of options) for (const leg of option.legs) {
@@ -345,7 +397,7 @@ export async function planJourney(
 }
 
 export async function walkingTrace(db: Reader, graph: Reader, from: Place, to: Place, wheelchair: boolean, settings?: WalkingPreferences) {
-  return (await walkingLinks(graph, db, from, false, wheelchair, to, false, settings)).direct?.trace;
+  return (await walkingLinks(graph, db, from, false, wheelchair, to, true, settings)).direct?.trace;
 }
 
 export async function transferFootsteps(db: Reader, graph: Reader, fromId: string, toId: string, wheelchair: boolean, settings?: WalkingPreferences) {

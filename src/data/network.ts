@@ -73,8 +73,10 @@ export function lineTitle(line?: Route, fallback?: string) {
   return name ? `Ligne ${name}` : 'Ligne';
 }
 
+export const searchTerm = (text: string) => normalize(text).replace(/[\s’'‐–—-]+/g, ' ').trim();
+
 export function matchingLines(lines: Route[], query: string) {
-  const term = normalize(query).replace(/\s+/g, ' ');
+  const term = searchTerm(query);
   if (!term) return lines;
   const exact: Route[] = [];
   const partial: Route[] = [];
@@ -82,7 +84,7 @@ export function matchingLines(lines: Route[], query: string) {
     const name = normalize(line.name);
     const title = `ligne ${name}`;
     if (term === name || term === title) exact.push(line);
-    else if (normalize(`${title} ${line.label}`).includes(term)) partial.push(line);
+    else if (searchTerm(`${title} ${line.label}`).includes(term)) partial.push(line);
   }
   return [...exact, ...partial];
 }
@@ -90,17 +92,22 @@ export function matchingLines(lines: Route[], query: string) {
 export const getStop = (db: Reader, id: string) => timetableReader(db, id).first<Stop>(`SELECT ${stopFields} FROM stops WHERE id = ?`, [id]);
 
 export async function searchStops(db: Reader, query: string, limit = 20) {
-  const normalized = normalize(query);
-  const match = normalized.replace(/[%_\\]/g, '\\$&');
-  if (!match) return [];
+  const normalized = searchTerm(query);
+  if (!normalized) return [];
+  const match = normalized.replace(/[%_\\]/g, '\\$&').replaceAll(' ', '%');
+  // The stored search index includes platform codes and may predate the
+  // current spelling rules. Match separators without migrating offline data.
   const sql = `
     SELECT ${stopFields} FROM stops WHERE search LIKE ? ESCAPE '\\'
-    ORDER BY search NOT LIKE ? ESCAPE '\\', name, id LIMIT ?
+    ORDER BY search NOT LIKE ? ESCAPE '\\', length(name), name, id LIMIT ?
   `;
   const values = [`%${match}%`, `${match}%`, limit];
   const [local, rail] = await Promise.all([db.all<Stop>(sql, values), db.rail?.reader.all<Stop>(sql, values) ?? []]);
-  return [...local, ...rail].sort((a, b) => Number(normalize(b.name).startsWith(normalized)) -
-    Number(normalize(a.name).startsWith(normalized))).slice(0, limit);
+  const rank = (stop: Stop) => {
+    const name = searchTerm(stop.name);
+    return name === normalized || searchTerm(stop.code ?? '') === normalized ? 0 : name.startsWith(normalized) ? 1 : 2;
+  };
+  return [...local, ...rail].sort((a, b) => rank(a) - rank(b)).slice(0, limit);
 }
 
 export async function around(db: Reader, point: Point, radius = 2400) {

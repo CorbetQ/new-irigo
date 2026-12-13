@@ -1,3 +1,4 @@
+import { useReducedMotion } from './motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { Camera, GeoJSONSource, Layer, Map as NativeMap, type CameraRef, type MapRef, type StyleSpecification } from '@maplibre/maplibre-react-native';
@@ -28,6 +29,7 @@ export function TransitMap({
   onVehicle?: (id: string) => void;
 }) {
   const c = useColors();
+  const reduce = useReducedMotion() || reducedMotion;
   const camera = useRef<CameraRef>(null);
   const map = useRef<MapRef>(null);
   const browsing = useRef(false);
@@ -73,10 +75,10 @@ export function TransitMap({
   const padding = { top: 38, right: 36, bottom: 42, left: 36 };
   const focus = useCallback(() => {
     if (browsing.current) return;
-    const duration = reducedMotion ? 0 : 470;
+    const duration = reduce ? 0 : 470;
     if (bounds) camera.current?.fitBounds(bounds, { padding: { top: 38, right: 36, bottom: 42, left: 36 }, duration });
     else camera.current?.easeTo({ center: [view.lon, view.lat], duration, zoom: zoomLevel });
-  }, [view.lat, view.lon, zoomLevel, reducedMotion, bounds]);
+  }, [view.lat, view.lon, zoomLevel, reduce, bounds]);
 
   useEffect(() => { browsing.current = false; }, [recenter]);
   useEffect(() => { focus(); }, [focus, recenter]);

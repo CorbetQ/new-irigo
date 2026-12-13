@@ -1,14 +1,15 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { Bookmark, Dices, LocateFixed, MapPin, Radio, SlidersHorizontal, X } from 'lucide-react-native';
+import { Bookmark, Dices, LocateFixed, MapPin, Radio, Search, SlidersHorizontal, X } from 'lucide-react-native';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { angers, around, groupStops, lineTitle, meters, shapePoints, variants, type Point } from '../data/network';
+import { angers, around, groupStops, lineTitle, meters, searchStops, shapePoints, variants, type Point } from '../data/network';
+import { journeyBounds } from '../data/journey-map';
 import { lineItineraries } from '../data/itineraries';
 import { isFresh, liveVehicles } from '../data/realtime';
 import { usePlaces } from '../data/places-state';
 import { useTransit } from '../data/state';
-import { Badge, Card, Chip, Empty, IconButton, Row, Section, Type, Warning } from '../ui/components';
+import { Badge, Card, Chip, Empty, Field, IconButton, Row, Section, Type, Warning } from '../ui/components';
 import { useReducedMotion } from '../ui/motion';
 import { spacing, stroke, useColors } from '../ui/theme';
 import { TransitMap } from '../ui/TransitMap';
@@ -27,6 +28,10 @@ export function MapScreen() {
   const actualCenter = useRef(center);
   const [recenter, setRecenter] = useState(0);
   const [menu, setMenu] = useState(false);
+  const [bounds, setBounds] = useState<ReturnType<typeof journeyBounds>>();
+  const [query, setQuery] = useState('');
+  const { value: results } = useQuery(() => d.network && menu && query.trim().length > 1
+    ? searchStops(d.network.reader, query).then((stops) => ({ query, stops })) : undefined, [menu, d.network, query]);
   const [outside, setOutside] = useState(false);
   const [vehiclesOn, setVehiclesOn] = useState(true);
   const [vehicleLine, setVehicleLine] = useState<string>();
@@ -65,6 +70,7 @@ export function MapScreen() {
     setOutside(false);
     void d.locate((point) => {
       if (meters(point, angers) >= 34_000) { setOutside(true); return; }
+      setBounds(undefined);
       setCenter(point);
       pan(point);
       setRecenter((value) => value + 1);
@@ -72,15 +78,16 @@ export function MapScreen() {
     });
   }
   const openPlace = (id: string) => router.push({ pathname: '/place', params: { id } });
-  const trips = way?.tripIds ?? (directions && vehicleLine ? new Set(directions.flatMap((item) => [...item.tripIds])) : undefined);
+  const trips = useMemo(() => way?.tripIds ?? (directions && vehicleLine
+    ? new Set(directions.flatMap((item) => [...item.tripIds])) : undefined), [way, directions, vehicleLine]);
   const vehicles = vehiclesOn ? liveVehicles(d.live.vehicle, d.now, vehicleLine, trips)
     .filter((vehicle) => vehicleLine || meters(view, vehicle) < 5200)
     .map((vehicle) => ({ ...vehicle, color: `#${d.lineById.get(vehicle.route ?? '')?.color || 'FF9C5C'}` })) : [];
   const selected = vehicles.find(({ id }) => id === vehicleId);
   const trace = selectedTrace && selectedTrace.id === vehicleLine && selectedTrace.direction === vehicleDirection ? selectedTrace : undefined;
   return <View style={[styles.root, { backgroundColor: c.map }]}>
-    <TransitMap fill center={center} recenter={recenter} reducedMotion={reducedMotion} stops={stops?.slice(0, 320)}
-      routes={trace ? [trace] : shapes} vehicles={vehicles} position={d.position} places={places}
+    <TransitMap fill center={center} bounds={bounds} recenter={recenter} reducedMotion={reducedMotion} stops={stops?.slice(0, 320)}
+      routes={vehiclesOn && trace ? [trace] : shapes} vehicles={vehicles} position={d.position} places={places}
       onStop={stopPage} onPlace={openPlace} onPan={pan} onPin={add} onVehicle={setVehicleId} />
     {selected && !menu ? <VehicleDetails vehicle={selected} onClose={() => setVehicleId(undefined)} /> : null}
     <View style={[styles.options, { top: insets.top + spacing.md }]}>
@@ -92,10 +99,18 @@ export function MapScreen() {
         <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: c.bg, borderColor: c.border,
           marginTop: insets.top + 16, paddingBottom: insets.bottom + spacing.sm }]}>
           <View style={styles.header}>
-            <Type kind="heading" accessibilityRole="header">Options de la carte</Type>
+            <Type kind="heading" style={{ flex: 1 }} accessibilityRole="header">Options de la carte</Type>
             <IconButton title="Fermer le menu" icon={X} onPress={() => setMenu(false)} />
           </View>
           <ScrollView contentContainerStyle={styles.menu} keyboardShouldPersistTaps="handled">
+            <Field icon={Search} placeholder="Centrer sur un arrêt" accessibilityLabel="Centrer sur un arrêt" value={query} onChangeText={setQuery} />
+            {results?.query === query && query.trim().length > 1 ? results.stops.length ? <Card>
+              {groupStops(results.stops, 5).map((stop, i) => <Row key={stop.id} icon={MapPin} divider={i > 0}
+                title={stop.name} onPress={() => {
+                  setBounds(undefined); setCenter(stop); pan(stop); setVehicleId(undefined);
+                  setRecenter((value) => value + 1); setQuery(''); setMenu(false);
+                }} />)}
+            </Card> : <Empty title="Aucun arrêt trouvé" /> : null}
             <Card>
               <Row title="Centrer sur ma position" icon={LocateFixed} onPress={locate}
                 subtitle={d.positionState === 'busy' ? 'Recherche en cours' : undefined} />
@@ -125,7 +140,7 @@ export function MapScreen() {
               {vehiclesOn && vehicleLine ? <Chip onPress={() => {
                 if (!trace?.path.length) return;
                 const point = trace.path[Math.floor(trace.path.length / 2)];
-                setCenter(point); setRecenter((value) => value + 1); setMenu(false);
+                setBounds(journeyBounds(trace.path)); setCenter(point); pan(point); setRecenter((value) => value + 1); setMenu(false);
               }}>Voir sur la carte</Chip> : null}
             </Section>
             <Section title="Arrêts dans la zone affichée">

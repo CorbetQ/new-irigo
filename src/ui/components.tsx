@@ -2,22 +2,23 @@ import type { ReactNode } from 'react';
 import { router } from 'expo-router';
 import { ActivityIndicator, Animated, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type TextProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, ChevronRight, CircleAlert, Radio, Star, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight, CircleAlert, Radio, Star, X, type LucideIcon } from 'lucide-react-native';
 import { useTransit } from '../data/state';
 import { lineTitle, type Departure, type Route } from '../data/network';
 import { lineFiveDirection } from '../data/line-five';
 import { departureDestination } from '../data/destination';
 import { clock } from '../data/time';
-import { displayFont, radius, routeTone, spacing, stroke, useColors } from './theme';
+import { displayFont, radius, spacing, stroke, useColors } from './theme';
 import { badgeColors, contrast } from './palette';
+import { SatelliteSky } from './SatelliteSky';
 import { usePressBounce } from './motion';
 
 type TextKind = 'title' | 'heading' | 'body' | 'small' | 'caption';
 const typography = StyleSheet.create({
-  title: { fontFamily: displayFont, fontSize: 41, letterSpacing: -1.8 },
-  heading: { fontFamily: displayFont, fontSize: 25, letterSpacing: -.75 },
+  title: { fontFamily: displayFont, fontSize: 37, letterSpacing: -1.45 },
+  heading: { fontFamily: displayFont, fontSize: 23, letterSpacing: -.65 },
   body: { fontSize: 16, fontWeight: '700' },
-  small: { fontSize: 14, fontWeight: '600' },
+  small: { fontSize: 14, fontWeight: '500' },
   caption: { fontSize: 12, fontWeight: '700' },
 });
 
@@ -31,10 +32,11 @@ export function Screen({ children, refresh = false, details = false, footer }: {
   const state = useTransit();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={details ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']}>
+      {!details ? <SatelliteSky /> : null}
       <ScrollView
         contentContainerStyle={styles.screen}
         contentInsetAdjustmentBehavior="never"
-        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
         refreshControl={refresh ? <RefreshControl refreshing={state.refreshing} onRefresh={state.refresh} tintColor={colors.primary} colors={[colors.primary]} /> : undefined}
       >
         {children}
@@ -49,7 +51,7 @@ export function PageTitle({ title, subtitle, back, action }: { title: string; su
     <View style={styles.pageTitle}>
       {back ? <IconButton icon={ArrowLeft} title="Revenir" onPress={() => router.canGoBack() ? router.back() : router.replace('/')} /> : null}
       <View style={styles.grow}>
-        <Type kind="title" accessibilityRole="header">{title}</Type>
+        <Type kind="title" style={back ? styles.detailTitle : undefined} accessibilityRole="header">{title}</Type>
         {subtitle ? <Type kind="small" muted>{subtitle}</Type> : null}
       </View>
       {action}
@@ -75,8 +77,8 @@ export function IconButton({ icon: Icon, title, onPress, selected = false }: { i
   return <Animated.View style={bounce.style}><Pressable
     accessibilityLabel={title} accessibilityRole="button" accessibilityState={selected ? { selected } : undefined}
     onPress={onPress} onPressIn={bounce.onPressIn} onPressOut={bounce.onPressOut}
-    style={({ pressed }) => [styles.icon, { backgroundColor: selected ? c.lime : c.sunken, borderColor: c.border, opacity: pressed ? .83 : 1 }]}
-  ><Icon size={20} strokeWidth={stroke.icon} color={selected ? c.limeInk : c.ink} fill={selected && Icon === Star ? c.limeInk : 'none'} /></Pressable></Animated.View>;
+    style={({ pressed }) => [styles.icon, { backgroundColor: selected ? c.action : c.sunken, borderColor: c.border, opacity: pressed ? .83 : 1 }]}
+  ><Icon size={20} strokeWidth={stroke.icon} color={selected ? c.actionInk : c.ink} fill={selected && Icon === Star ? c.actionInk : 'none'} /></Pressable></Animated.View>;
 }
 
 export function Button({ icon: Icon, title, onPress, primary = false, disabled = false, trailing = false }: {
@@ -84,11 +86,11 @@ export function Button({ icon: Icon, title, onPress, primary = false, disabled =
 }) {
   const c = useColors();
   const bounce = usePressBounce();
-  const ink = primary ? c.limeInk : c.ink;
+  const ink = primary ? c.actionInk : c.ink;
   return <Animated.View style={[styles.buttonContainer, bounce.style]}><Pressable accessibilityRole="button" accessibilityLabel={title}
     accessibilityState={{ disabled }} onPress={onPress} disabled={disabled}
     onPressIn={bounce.onPressIn} onPressOut={bounce.onPressOut}
-    style={({ pressed }) => [styles.button, { backgroundColor: primary ? c.lime : c.sunken, borderColor: primary ? c.popInk : c.border,
+    style={({ pressed }) => [styles.button, { backgroundColor: primary ? c.action : c.sunken, borderColor: primary ? c.action : c.border,
       opacity: disabled ? .5 : pressed ? .9 : 1 }]}>
     {Icon && !trailing ? <Icon size={19} strokeWidth={stroke.icon} color={ink} /> : null}
     <Type style={[styles.buttonTitle, { color: ink }]}>{title}</Type>
@@ -100,14 +102,19 @@ export function Chip({ children, pressed, onPress, tone }: {
   children: string; pressed?: boolean; onPress?: () => void; tone?: 'live' | 'alert';
 }) {
   const c = useColors();
-  const color = pressed ? c.limeInk : tone === 'live' ? c.live : tone === 'alert' ? c.alert : c.muted;
-  const backgroundColor = pressed ? c.lime : tone === 'live' ? c.liveBg : tone === 'alert' ? c.alertBg : c.sunken;
+  const color = pressed ? c.actionInk : tone === 'live' ? c.live : tone === 'alert' ? c.alert : c.muted;
+  const backgroundColor = pressed ? c.action : tone === 'live' ? c.liveBg : tone === 'alert' ? c.alertBg : c.sunken;
   return onPress
     ? <Pressable accessibilityRole="button" accessibilityState={{ selected: !!pressed }}
-        onPress={onPress} style={[styles.chip, { backgroundColor, minHeight: 44 }]}>
+        onPress={onPress} style={({ pressed: down }) => [styles.chip, { backgroundColor, minHeight: 44, opacity: down ? .72 : 1 }]}>
         <Type kind="small" style={{ color }}>{children}</Type>
       </Pressable>
     : <View style={[styles.chip, { backgroundColor }]}><Type kind="caption" style={{ color }}>{children}</Type></View>;
+}
+
+export function ChipRail({ children }: { children: ReactNode }) {
+  return <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+    contentContainerStyle={{ gap: 8, alignItems: 'center' }}>{children}</ScrollView>;
 }
 
 export function Badge({ line, fallback, compact = false, label }: { line?: Route; fallback?: string; compact?: boolean; label?: string }) {
@@ -132,9 +139,12 @@ export function Badge({ line, fallback, compact = false, label }: { line?: Route
 
 export function Field({ icon: Icon, ...props }: TextInputProps & { icon?: LucideIcon }) {
   const c = useColors();
-  return <View style={[styles.field, { backgroundColor: c.surface, borderColor: c.border }]}>
+  return <View style={[styles.field, { backgroundColor: c.surface, borderColor: props.value ? c.primary : c.border }]}>
     {Icon ? <Icon color={c.muted} size={19} strokeWidth={stroke.icon} /> : null}
     <TextInput autoCorrect={false} returnKeyType="search" placeholderTextColor={c.muted} {...props} style={[styles.input, { color: c.ink }, props.style]} />
+    {!!props.value && (!props.maxLength || props.maxLength > 5) && props.onChangeText && props.secureTextEntry !== true && props.editable !== false
+      ? <Pressable accessibilityRole="button" accessibilityLabel={`Effacer · ${props.accessibilityLabel ?? props.placeholder ?? 'Saisie'}`}
+          style={styles.clear} onPress={() => props.onChangeText?.('')}><X color={c.muted} size={18} strokeWidth={stroke.icon} /></Pressable> : null}
   </View>;
 }
 
@@ -165,14 +175,13 @@ export function Departures({ list, now, routes, onStop, onCourse, absolute = fal
     const destination = departureDestination(item.headsign, item.via);
     const line = routes.get(item.route);
     const minutes = Math.max(0, Math.ceil((item.time - now) / 60));
-    const time = !absolute && minutes < 60 ? minutes === 0 ? 'À quai' : `${minutes} min` : clock(item.time);
+    const time = !absolute && minutes < 60 ? minutes === 0 ? 'Imminent' : `${minutes} min` : clock(item.time);
     return <Row key={`${item.trip}/${item.stop}/${item.time}`} divider={index > 0}
       leading={<Badge line={line} fallback={item.route} />}
-      tint={routeTone(line?.color, c.dark).soft}
       title={destination.name || (line ? lineTitle(line) : 'Départ')} subtitle={item.stopName}
       onPress={onCourse && item.date && item.time <= now + 7200 ? () => onCourse(item) : onStop ? () => onStop(item.stop) : undefined}
       trailing={<View style={styles.departure}>
-        <Type style={{ fontVariant: ['tabular-nums'] }}>{time}</Type>
+        <Type kind="heading" style={{ fontSize: 21, fontVariant: ['tabular-nums'], color: item.live ? c.live : c.ink }}>{time}</Type>
         {destination.via ? <Type kind="caption" style={styles.via}>{`via ${destination.via}`}</Type> : null}
         <View style={styles.inline}>{item.live ? <Radio size={12} strokeWidth={stroke.icon} color={c.live} /> : null}
           <Type kind="caption" muted={!item.live} style={item.live ? { color: c.live } : undefined}>{item.live ? 'Temps réel' : 'Théorique'}</Type>
@@ -211,18 +220,19 @@ export function Warning({ text }: { text: string }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xl, gap: spacing.lg },
+  screen: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: spacing.xl, gap: 18, width: '100%', maxWidth: 720, alignSelf: 'center' },
   grow: { flex: 1, minWidth: 0 },
   footer: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderTopWidth: stroke.border },
-  pageTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  detailTitle: { fontSize: 29, letterSpacing: -.9 },
+  pageTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   section: { gap: spacing.sm },
   sectionTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   card: { borderWidth: stroke.border, borderRadius: radius.card, overflow: 'hidden' },
-  icon: { width: 44, height: 44, borderRadius: radius.pill, borderWidth: stroke.border, alignItems: 'center', justifyContent: 'center' },
+  icon: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   buttonContainer: { maxWidth: '100%' },
   button: { minHeight: 51, borderRadius: radius.field, borderWidth: stroke.border, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 11, gap: 10 },
-  buttonTitle: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
-  chip: { alignSelf: 'flex-start', flexShrink: 0, borderRadius: radius.pill, paddingVertical: 5, paddingHorizontal: 10, justifyContent: 'center' },
+  buttonTitle: { fontFamily: displayFont, fontWeight: '400', fontSize: 17, flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  chip: { maxWidth: '100%', alignSelf: 'flex-start', flexShrink: 0, borderRadius: radius.pill, paddingVertical: 6, paddingHorizontal: 13, justifyContent: 'center' },
   badge: { minWidth: 41, minHeight: 39, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 6, paddingVertical: 3 },
   tramBadge: { borderRadius: 5 },
   busBadge: { borderRadius: 19, borderTopLeftRadius: 1 },
@@ -237,10 +247,11 @@ const styles = StyleSheet.create({
   expressBars: { gap: 1.5, transform: [{ skewX: '-13deg' }] },
   compactBars: { gap: 1 },
   field: { minHeight: 52, borderWidth: stroke.border, borderRadius: radius.field, flexDirection: 'row', gap: 10, alignItems: 'center', paddingHorizontal: 14 },
-  input: { flex: 1, minHeight: 50, paddingVertical: 8, fontSize: 16 },
+  clear: { width: 44, height: 44, marginRight: -10, justifyContent: 'center', alignItems: 'center' },
+  input: { flex: 1, minWidth: 0, minHeight: 50, paddingVertical: 8, fontSize: 16 },
   row: { minHeight: 65, paddingVertical: 11, paddingHorizontal: 13, flexDirection: 'row', gap: 11, alignItems: 'center' },
   rowIcon: { width: 39, height: 39, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  departure: { alignItems: 'flex-end', maxWidth: '36%' },
+  departure: { alignItems: 'flex-end', maxWidth: '37%', gap: 2 },
   via: { textAlign: 'right' },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' },
   empty: { gap: spacing.sm, padding: 18 },

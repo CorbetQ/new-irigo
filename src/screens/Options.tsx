@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { Bell, Bookmark, Database, Download, ExternalLink, GraduationCap, History, MapPin, Moon, RadioTower, Sparkles, TramFront } from 'lucide-react-native';
+import { Bell, Bookmark, Database, Download, ExternalLink, GraduationCap, History, MapPin, Moon, RadioTower, PanelsTopLeft, Sparkles, TramFront } from 'lucide-react-native';
 import { Linking, StyleSheet, Switch, View } from 'react-native';
 import { getStop, lineTitle } from '../data/network';
 import { useTransit } from '../data/state';
@@ -14,6 +15,7 @@ const open = (url: string) => void Linking.openURL(url).catch(() => {});
 export function Options() {
   const d = useTransit();
   const c = useColors();
+  const [credits, setCredits] = useState(false);
   const version = Constants.expoConfig?.version;
   const snapshot = d.network?.info;
   const favorites = d.lines.filter((line) => d.prefs.lines.includes(line.id));
@@ -21,6 +23,21 @@ export function Options() {
     [d.prefs.stops, d.network]);
   return <Screen>
     <PageTitle title="Options" />
+    <Section title="Mes trajets"><Card>
+      <Row icon={Bookmark} title="Mes lieux" onPress={() => router.push('/places')} />
+      <Row divider icon={History} title="Historique des trajets" onPress={() => router.push('/trips')} />
+      <Row divider icon={Download} title="Trajets enregistrés" subtitle="Cartes hors ligne et rappels de départ"
+        onPress={() => router.push('/planned-trips')} />
+      <Row divider icon={Sparkles} title="Mon récap annuel" onPress={() => router.push('/recap')} />
+    </Card></Section>
+    <Section title="En direct"><Card>
+      <Row icon={RadioTower} title="Tableau Live" subtitle="Programme les départs de tes lignes" onPress={() => router.push('/live-boards')} />
+      <Row divider icon={Bell} title="Notifications trafic" subtitle={d.prefs.traffic === 'off' ? 'Désactivées'
+        : d.prefs.traffic === 'favorites' ? 'Mes favoris' : d.prefs.traffic === 'custom' ? 'Créneaux personnalisés' : 'Tout le réseau'}
+        onPress={() => router.push('/traffic-settings')} />
+      <Row divider icon={Bell} title="Rappel de descente" onPress={() => router.push('/live-settings')} />
+      <Row divider icon={PanelsTopLeft} title="Widget de départs" onPress={() => router.push('/widget-settings')} />
+    </Card></Section>
     <Section title="Apparence"><Card>
       <Row icon={Moon} title="Thème de l’application" />
       <View style={styles.chips}>
@@ -32,21 +49,6 @@ export function Options() {
         trailing={<Switch accessibilityLabel="Afficher les lignes scolaires" value={d.prefs.showSchoolLines}
           trackColor={{ false: c.sunken, true: c.primary }} onValueChange={d.setShowSchoolLines} />} />
     </Card></Section>
-    <Section title="Mes trajets"><Card>
-      <Row icon={History} title="Historique des trajets" onPress={() => router.push('/trips')} />
-      <Row divider icon={Download} title="Trajets enregistrés" subtitle="Cartes hors ligne et rappels de départ"
-        onPress={() => router.push('/planned-trips')} />
-      <Row divider icon={Sparkles} title="Mon récap annuel" onPress={() => router.push('/recap')} />
-    </Card></Section>
-    <Card>
-      <Row icon={Bookmark} title="Mes lieux" onPress={() => router.push('/places')} />
-      <Row divider icon={Bell} title="Notifications trafic" subtitle={d.prefs.traffic === 'off' ? 'Désactivées'
-        : d.prefs.traffic === 'favorites' ? 'Mes favoris' : d.prefs.traffic === 'custom' ? 'Créneaux personnalisés' : 'Tout le réseau'}
-        onPress={() => router.push('/traffic-settings')} />
-      <Row divider icon={Bell} title="Rappel de descente" onPress={() => router.push('/live-settings')} />
-      <Row divider icon={RadioTower} title="Widget de départs" onPress={() => router.push('/widget-settings')} />
-      <Row divider icon={RadioTower} title="Tableau Live" subtitle="Programme les départs de tes lignes" onPress={() => router.push('/live-boards')} />
-    </Card>
     <Section title="Mes favoris">
       {favorites.length || stops?.some(Boolean) ? <Card>
         {favorites.map((line, i) => <Row key={line.id} divider={i > 0} leading={<Badge line={line} />} title={lineTitle(line)}
@@ -60,13 +62,16 @@ export function Options() {
         <Row icon={Download} title="Mise à jour de l’app" onPress={() => router.push('/app-updates')} />
         <Row divider icon={Database} title="Horaires enregistrés" subtitle={snapshot ? `Valables du ${dateLabel(snapshot.start)} au ${dateLabel(snapshot.end)}` : 'En attente des données'} />
         <View style={styles.row}><Button title="Actualiser les horaires" onPress={() => { void d.checkStatic(true); void d.refresh(); }} /></View>
+        <Row divider icon={TramFront} title="Tickets et abonnements Irigo" onPress={() => open('https://www.irigo.fr/titres-et-tarifs')} />
+        <Row divider icon={Database} title="Sources et licences" onPress={() => setCredits(!credits)} />
+        {credits ? <>
         <Row divider icon={ExternalLink} title="Données Irigo — Angers Loire Métropole" subtitle="Horaires et temps réel · ODbL 1.0"
           onPress={() => open('https://transport.data.gouv.fr/datasets/angers-loire-metropole-reseau-irigo-gtfs-gtfs-rt-siri')} />
         <Row divider icon={ExternalLink} title="Horaires TER — SNCF" subtitle="Horaires théoriques · ODbL 1.0"
           onPress={() => open('https://transport.data.gouv.fr/datasets/horaires-sncf')} />
         <Row divider icon={MapPin} title="OpenStreetMap et OpenFreeMap" subtitle="Carte et réseau piéton"
           onPress={() => open('https://www.openstreetmap.org/copyright')} />
-        <Row divider icon={TramFront} title="Tickets et abonnements Irigo" onPress={() => open('https://www.irigo.fr/titres-et-tarifs')} />
+        </> : null}
       </Card>
     </Section>
     <Type kind="small" muted>{`Maine en route${version ? ` ${version}` : ''} · Application indépendante`}</Type>

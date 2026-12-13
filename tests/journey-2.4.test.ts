@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { scanArrival, type Journey, type Place, type Ride } from '../src/data/journey';
+import { scan, scanArrival, type Journey, type Place, type Ride } from '../src/data/journey';
 import type { Connection, StopVisit } from '../src/data/network';
 import { outingPlaces, outings } from '../src/data/outings';
 import type { FollowSession } from '../src/data/personal';
@@ -114,4 +114,41 @@ test('les balades couvrent les trois thèmes et toutes les étapes sont dans le 
   assert.deepEqual(new Set(outings.map((item) => item.theme)), new Set(['Nature', 'Patrimoine', 'Street art']));
   assert.ok(outings.every((item) => item.stops.length >= 2 && outingPlaces(item).length === item.stops.length));
   assert.ok(new Set(outings.flatMap((item) => outingPlaces(item).map(({ commune }) => commune))).size >= 6);
+});
+
+test('les priorités conservent une alternative proche, même avec le même nombre de montées', () => {
+  const links = [{ id: 'a', meters: 0 }, { id: 'b', meters: 400 }, { id: 'c', meters: 100 }];
+  const timetable = [connection('express', 'b', 'f', 360, 500), connection('équilibre', 'c', 'f', 420, 600),
+    connection('voisin', 'a', 'f', 800, 1100)];
+  for (const [priority, expected] of [['balanced', 600], ['fastest', 500], ['walking', 1100]] as const) {
+    const options = scan(timetable, links, [{ id: 'f', meters: 0 }], [], from, to, now, new Map(), undefined, false, { priority });
+    assert.equal(options.length, 3);
+    assert.equal(options[0].arrival, now + expected);
+    assert.equal(options[0].walking?.priority, priority);
+  }
+});
+
+test('la marge et le mode sans changement écartent les correspondances incompatibles dans les deux sens', () => {
+  const timetable = [connection('bus', 'a', 'b', 60, 120), connection('tram', 'b', 'f', 200, 300)];
+  const links = [{ id: 'a', meters: 0 }], exits = [{ id: 'f', meters: 0 }];
+  for (const settings of [{}, { directOnly: true }, { transferSeconds: 180 }]) {
+    const count = settings.directOnly || settings.transferSeconds ? 0 : 1;
+    assert.equal(scan(timetable, links, exits, [], from, to, now, new Map(), undefined, false, settings).length, count);
+    assert.equal(scanArrival(timetable, links, exits, [], from, to, now + 600, now, new Map(), undefined, false, settings).length, count);
+  }
+});
+
+test('le dernier départ reste prioritaire et respecte la marche avant la montée', () => {
+  const timetable = [connection('loin', 'b', 'f', 500, 700), connection('proche', 'a', 'f', 800, 940)];
+  const options = scanArrival(timetable, [{ id: 'a', meters: 200 }, { id: 'b', meters: 0 }], [{ id: 'f', meters: 0 }],
+    [], from, to, now + 1200, now, new Map(), undefined, false, { priority: 'walking', lastReturn: true });
+  assert.equal(options[0].departure, now + 640);
+});
+
+test('un aller-retour sur la même ligne ne remplace pas un court accès au quai opposé', () => {
+  const timetable = [connection('sens1', 'a', 'x', 30, 200), connection('direct', 'b', 'f', 150, 500),
+    connection('sens2', 'x', 'f', 300, 600)];
+  const result = scan(timetable, [{ id: 'a', meters: 0 }, { id: 'b', meters: 80 }], [{ id: 'f', meters: 0 }],
+    [], from, to, now, new Map());
+  assert.deepEqual(result.map((option) => option.boardings), [1]);
 });

@@ -1,4 +1,4 @@
-import type { Journey } from './journey';
+import { minimumTransferSeconds, type Journey } from './journey';
 import { nextRideStop, stagesFor } from './navigation';
 import type { StopVisit } from './network';
 import type { FollowSession } from './personal';
@@ -37,7 +37,7 @@ export function journeyDisruption(session: FollowSession, feed: Feed | undefined
       if (entry.skipped) return 'Le départ prévu a été supprimé ou ne dessert plus cet arrêt.';
       const time = entry.live ? entry.time : leg.departure;
       if (now > time + 90) return 'L’heure du départ est passée.';
-      if (transferring && readyAt + 55 > time) return 'La prochaine correspondance risque d’être manquée.';
+      if (transferring && readyAt + (session.journey.walking?.transferSeconds ?? minimumTransferSeconds) > time) return 'La prochaine correspondance risque d’être manquée.';
     } else {
       const exit = predict(leg.tripId, leg.date, leg.alightSeq, leg.alightStop, leg.scheduledArrival ?? leg.arrival, 'arrival');
       if (exit.skipped) return 'L’arrêt prévu à la descente est annoncé non desservi.';
