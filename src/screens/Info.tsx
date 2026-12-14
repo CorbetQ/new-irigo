@@ -64,7 +64,7 @@ export function Info() {
   const stamp = live.alert?.header.timestamp;
   const filtered = filter !== 'Toutes' || favorite || !!line;
   const reset = () => { setFilter('Toutes'); setFavorite(false); setLine(''); setShowFilters(false); };
-  return <Screen refresh>
+  return <Screen tabs refresh>
     <PageTitle title="Infos trafic" subtitle={fresh && stamp ? `Actualisé à ${clock(stamp)}` : undefined}
       action={<IconButton title="Notifications trafic" icon={Bell} selected={prefs.traffic !== 'off'} onPress={() => router.push('/traffic-settings')} />} />
     {!fresh ? <Warning text={stamp ? `Dernières alertes enregistrées le ${displayDate(stamp)} à ${clock(stamp)}. Actualisation indisponible.`

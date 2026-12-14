@@ -1,10 +1,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Linking, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, AppState, Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { orb, OrbButton, OrbitAction, OrbitText, useGlass } from '../ui/SatelliteUI';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import {
-  Accessibility, ArrowDown, ArrowLeft, ArrowRight, Check, Clock, Footprints, List, Route as RouteIcon,
+  Accessibility, ArrowDown, ArrowLeft, ArrowRight, Check, ChevronUp, Clock, X, Footprints, List, Route as RouteIcon,
   LocateFixed, Map as MapIcon, MapPin, Radio, TramFront, UsersRound,
 } from 'lucide-react-native';
 import { useFollow } from '../data/follow-state';
@@ -331,7 +332,9 @@ function PlatformMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
   </View>;
 }
 
-function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
+function TransportMode({ ride, pair, reduced, unavailable }: ModeProps & { ride: Ride; unavailable: boolean }) {
+  const glass = useGlass();
+  const insets = useSafeAreaInsets();
   const d = useTransit();
   const c = useColors();
   const { session, setRideOverride, setRideObservation, goTo } = useFollow();
@@ -376,6 +379,45 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
     }
   }, [session, d.prefs.alight, stops, index, ride.alightSeq, ride.departure, ride.to, now]);
 
+  const alight = () => session && goTo(session.index + 1);
+  if (canShowDial && !expanded) {
+    const compact = size < 310;
+    const after = stops[nextRideStop(stops, travelling ? next : index)];
+    const direction = lineFiveHeadsign(ride.headsign)?.label ?? (ride.headsign || ride.to);
+    const label = target.name.replace(/^([^ -]{4,8}-)([^ -]{3,8})$/, '$1\n$2');
+    const textSize = size * (target.name.length > 16 ? .083 : target.name.length > 12 ? .102 : .13);
+    return <>
+      <ScrollView style={styles.grow} contentContainerStyle={styles.orbit}>
+        <Pressable style={[orb.row, orb.glass, glass, styles.ridePill, compact && { marginBottom: 5 }]} onPress={() => setExpanded(true)}
+          accessibilityRole="button" accessibilityLabel={`Direction ${direction}, ${manual !== undefined ? 'suivi manuel' : progress.live ? 'en direct' : 'estimé'}. Options de suivi`}>
+          <Badge size={30} line={line} fallback={ride.route} />
+          <OrbitText numberOfLines={2} style={{ flexShrink: 1 }}>{direction}</OrbitText>
+          {manual !== undefined && <OrbitText size={13}>Manuel</OrbitText>}
+        </Pressable>
+        <Satellite size={size} progress={fraction}>
+          <OrbitText face="heavy" size={size * .052} style={{ color: c.primary }}>{travelling ? 'En route vers' : 'Arrêt actuel'}</OrbitText>
+          <OrbitText face="display" accessibilityLiveRegion="polite" numberOfLines={3} adjustsFontSizeToFit
+            size={textSize} style={[styles.centerText, { lineHeight: Math.ceil(textSize * .98), marginVertical: 12 }]}>{label}</OrbitText>
+          <OrbitText size={size * .052} face="heavy">{clock(target.arrival)}</OrbitText>
+        </Satellite>
+        <Pressable style={[orb.glass, glass, styles.exitCard, compact && { padding: 13, marginTop: 8 }]} accessibilityRole="button" accessibilityHint="Voir les arrêts et les options de suivi"
+          onPress={() => setExpanded(true)}>
+          <View style={orb.row}>
+            <OrbitText size={compact ? 15 : 17} style={orb.grow}>{remaining ? `Descente dans ${remaining} arrêt${remaining > 1 ? 's' : ''}` : 'Descendre ici'}</OrbitText>
+            <OrbitText face="display" size={22} style={{ color: c.primary }}>{clock(exit.arrival)}</OrbitText>
+          </View>
+          <OrbitText face="display" size={compact ? 20 : 22} style={{ marginTop: 11, marginBottom: compact ? 11 : 18 }}>{exit.name}</OrbitText>
+          <View style={[orb.row, orb.divider, { paddingTop: 15 }]}>
+            <List size={20} color={c.ink} />
+            <OrbitText style={orb.grow}>{after ? `Ensuite · ${after.name}` : 'Voir les arrêts'}</OrbitText>
+            <ChevronUp size={20} color={c.ink} />
+          </View>
+        </Pressable>
+      </ScrollView>
+      <OrbitAction title="Je suis descendu" onPress={alight} icon={Check}
+        style={{ marginHorizontal: 20, marginTop: 8, marginBottom: Math.max(6, 26 - insets.bottom) }} />
+    </>;
+  }
   return <>
     <View style={[styles.rideHead, { backgroundColor: c.surface + 'E5', borderColor: c.border }]}>
       <Badge line={line} fallback={ride.route} />
@@ -392,19 +434,11 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
         : <IconButton title="Revenir au suivi automatique" icon={LocateFixed} onPress={() => setRideOverride(undefined)} />}
     </View>
     {exit?.skipped ? <Warning text="L’arrêt de descente est annoncé non desservi." /> : null}
-    {canShowDial && !expanded ? <ScrollView style={styles.grow} contentContainerStyle={styles.orbit}>
-      <Satellite size={size} progress={fraction}>
-        <Type kind="small" style={styles.centerText}>{travelling ? 'En route vers' : 'Arrêt actuel'}</Type>
-        <Type kind="heading" accessibilityLiveRegion="polite" numberOfLines={3} adjustsFontSizeToFit
-          style={[styles.centerText, { fontSize: Math.min(size * .102, target.name.length > 16 ? 23 : 32) }]}>{target.name}</Type>
-        <Type>{clock(target.arrival)}</Type>
-      </Satellite>
-      <View style={[styles.exitCard, { backgroundColor: c.surface + 'DF' }]}>
-        <Type kind="small">{remaining ? 'Descente à ' + clock(exit.arrival) : 'Descendre ici'}</Type>
-        <Type kind="heading">{exit.name}</Type>
-        <Button title="Voir les arrêts" icon={List} onPress={() => setExpanded(true)} />
+    <ScrollView key={index} style={styles.grow} contentContainerStyle={styles.timeline}>
+      <View style={styles.inline}>
+        <Button title="Suivi en direct" icon={Radio} onPress={() => router.push('/live-settings')} />
+        {unavailable && <IconButton title="Activer la localisation dans les réglages" icon={LocateFixed} onPress={() => void Linking.openSettings()} />}
       </View>
-    </ScrollView> : <ScrollView key={index} style={styles.grow} contentContainerStyle={styles.timeline}>
       {canShowDial ? <Button title="Revenir au cadran" icon={Clock} onPress={() => setExpanded(false)} /> : null}
       {shown.length ? shown.map((visit, offset) => {
         const destination = visit.seq === ride.alightSeq;
@@ -444,13 +478,13 @@ function TransportMode({ ride, pair, reduced }: ModeProps & { ride: Ride }) {
           </View>
         </Fragment>;
       }) : failed || visits ? <Warning text="La liste des arrêts est indisponible." /> : <Loading label="Chargement des arrêts" />}
-    </ScrollView>}
+    </ScrollView>
     <View style={[styles.rideExit, { backgroundColor: c.surface + 'DE', borderColor: c.border }]}>
       <MapPin size={21} strokeWidth={stroke.activeIcon} color={c.ink} />
       <Type kind="body" style={styles.grow}>{remaining && !exit?.skipped
         ? `Descendre dans ${remaining} arrêt${remaining > 1 ? 's' : ''}` : ride.to}</Type>
       <IconButton title="Signaler l’affluence à bord" icon={UsersRound} onPress={() => setOccupancy(true)} />
-      <IconButton title="Je suis descendu" onPress={() => session && goTo(session.index + 1)} icon={Check} />
+      <IconButton title="Je suis descendu" onPress={alight} icon={Check} />
     </View>
     {occupancy ? <OccupancySheet run={{ trip: ride.tripId, date: ride.date, route: ride.route }}
       title={ride.headsign || ride.to} canReport={now >= ride.departure - 120 && now <= ride.arrival + 360}
@@ -499,14 +533,22 @@ export function FollowScreen() {
     } catch { setReplanError(true); }
   }
 
+  const previous = () => {
+    if (session && session.index > 0 && stage) follow.goTo(session.index - 1);
+    else if (router.canGoBack()) router.back();
+    else router.replace('/');
+  };
+  const backTitle = session && session.index > 0 && stage ? 'Étape précédente' : 'Revenir';
   return <SafeAreaView style={[styles.screen, { backgroundColor: c.bg }]}>
-    {stage?.kind === 'ride' ? <SatelliteSky /> : null}
-    <View style={styles.header}>
-      <IconButton title={session && session.index > 0 && stage ? 'Étape précédente' : 'Revenir'} icon={ArrowLeft} onPress={() => {
-        if (session && session.index > 0 && stage) follow.goTo(session.index - 1);
-        else if (router.canGoBack()) router.back();
-        else router.replace('/');
-      }} />
+    {stage?.kind === 'ride' ? <>
+      <SatelliteSky />
+      <View style={[orb.header, { paddingLeft: 9, paddingRight: 20, gap: 2 }]}>
+        <OrbButton plain title={backTitle} icon={ArrowLeft} onPress={previous} />
+        <OrbitText face="heavy" size={21} accessibilityRole="header" style={orb.grow}>À bord</OrbitText>
+        <OrbButton title="Réduire le suivi" icon={X} onPress={() => router.dismissTo('/')} />
+      </View>
+    </> : <View style={styles.header}>
+      <IconButton title={backTitle} icon={ArrowLeft} onPress={previous} />
       <View style={[styles.mode, { backgroundColor: color }]}>
         <Icon size={18} strokeWidth={stroke.icon} color={modeInk} />
         <Type kind="body" style={{ color: modeInk, flexShrink: 1 }}>{stage ? headings[stage.kind] : session ? 'Arrivée' : 'Suivi'}</Type>
@@ -517,7 +559,7 @@ export function FollowScreen() {
           icon={LocateFixed} onPress={() => unavailable ? void Linking.openSettings() : setRecenter(recenter + 1)} /> : null}
         <IconButton title="Suivi en direct" icon={Radio} selected={session?.liveMode !== 'off'} onPress={() => router.push('/live-settings')} />
       </View> : <View style={styles.headerSpace} />}
-    </View>
+    </View>}
     {disruption && stage ? <View style={styles.alternative}>
       <Warning text={disruption} />
       <Button title="Chercher un plan B" icon={RouteIcon} onPress={() => void replan()} />
@@ -531,7 +573,7 @@ export function FollowScreen() {
       {stage.kind === 'walk' ? <WalkingMode key={session!.index} leg={stage.leg}
         platformNext={stages[session!.index + 1]?.kind === 'platform'} {...mode} />
         : stage.kind === 'platform' ? <PlatformMode key={session!.index} ride={stage.leg} {...mode} />
-          : <TransportMode key={session!.index} ride={stage.leg} {...mode} />}
+          : <TransportMode unavailable={unavailable} key={session!.index} ride={stage.leg} {...mode} />}
     </BounceIn>}
   </SafeAreaView>;
 }
@@ -568,8 +610,9 @@ const styles = StyleSheet.create({
   wave: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
   dot: { width: 11, height: 11, borderRadius: 6 },
   rideHead: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 12, padding: 10, borderRadius: 20, borderWidth: stroke.border, gap: 8 },
-  orbit: { alignItems: 'center', paddingHorizontal: 16, paddingVertical: 18, gap: 18 },
-  exitCard: { padding: 16, borderRadius: 25, gap: 7, width: '100%', maxWidth: 540 },
+  orbit: { alignItems: 'center', paddingHorizontal: 20, paddingTop: 6, paddingBottom: 8 },
+  ridePill: { paddingVertical: 8, paddingHorizontal: 18, marginBottom: 12, maxWidth: '100%' },
+  exitCard: { padding: 17, marginTop: 24, width: '100%', maxWidth: 540 },
   timeline: { paddingHorizontal: 12, paddingVertical: 9 },
   rideGap: { alignItems: 'center', alignSelf: 'flex-start', marginLeft: 9, width: 40, gap: 5, paddingVertical: 6 },
   rideDash: { width: stroke.timeline, height: 7, borderRadius: 3.5 },

@@ -18,10 +18,10 @@ const emptyStyle = (color: string): StyleSpecification => ({
 });
 
 export function TransitMap({
-  center, zoom = 13, height = 265, fill = false, stops = [], routes = [], vehicles = [], places = [], position,
+  center, zoom = 13, height = 265, fill = false, bottomInset = 0, stops = [], routes = [], vehicles = [], places = [], position,
   frame, bounds, journeyEnds, recenter = 0, reducedMotion = false, onStop, onPlace, onPan, onPin, onVehicle, offlineStyle, maxZoom = 19,
 }: {
-  center: Point; zoom?: number; height?: number; fill?: boolean; stops?: Stop[]; routes?: MapLine[]; vehicles?: Vehicle[];
+  center: Point; zoom?: number; height?: number; fill?: boolean; bottomInset?: number; stops?: Stop[]; routes?: MapLine[]; vehicles?: Vehicle[];
   frame?: Frame; recenter?: number; reducedMotion?: boolean; position?: Point; places?: MapPlace[];
   bounds?: [number, number, number, number]; journeyEnds?: [Point, Point];
   offlineStyle?: string; maxZoom?: number;
@@ -72,13 +72,13 @@ export function TransitMap({
 
   const view = frame?.center ?? center;
   const zoomLevel = frame?.zoom ?? zoom;
-  const padding = { top: 38, right: 36, bottom: 42, left: 36 };
+  const padding = { top: 38, right: 36, bottom: 42 + bottomInset, left: 36 };
   const focus = useCallback(() => {
     if (browsing.current) return;
     const duration = reduce ? 0 : 470;
-    if (bounds) camera.current?.fitBounds(bounds, { padding: { top: 38, right: 36, bottom: 42, left: 36 }, duration });
+    if (bounds) camera.current?.fitBounds(bounds, { padding: { top: 38, right: 36, bottom: 42 + bottomInset, left: 36 }, duration });
     else camera.current?.easeTo({ center: [view.lon, view.lat], duration, zoom: zoomLevel });
-  }, [view.lat, view.lon, zoomLevel, reduce, bounds]);
+  }, [view.lat, view.lon, zoomLevel, reduce, bounds, bottomInset]);
 
   useEffect(() => { browsing.current = false; }, [recenter]);
   useEffect(() => { focus(); }, [focus, recenter]);
@@ -140,7 +140,7 @@ export function TransitMap({
     </NativeMap>
     {unavailable ? <View style={styles.status}><Chip>Fond de carte indisponible</Chip></View> : null}
     <Type accessibilityRole="link" kind="caption" onPress={() => void Linking.openURL('https://openfreemap.org/').catch(() => {})}
-      style={[styles.credits, { backgroundColor: c.surface }]}>{credits}</Type>
+      style={[styles.credits, { bottom: bottomInset, backgroundColor: c.surface }]}>{credits}</Type>
   </View>;
 }
 

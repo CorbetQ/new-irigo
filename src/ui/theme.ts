@@ -2,8 +2,8 @@ import { useColorScheme } from 'react-native';
 import { useThemeMode } from '../data/state';
 
 const light = {
-  dark: false, bg: '#F7F5FF', surface: '#FFFFFF', sunken: '#EBE6FB', ink: '#241C4B', muted: '#4D4267',
-  border: '#DED9EE', primary: '#4530B9', hero: '#241039',
+  dark: false, bg: '#F7F5FF', surface: '#FFFFFF', sunken: '#EBE6FB', ink: '#27204E', muted: '#4D4267',
+  border: '#DED9EE', primary: '#4735BA', hero: '#241039',
   action: '#5038ED', actionInk: '#FFFFFF', lime: '#DDFF49', limeInk: '#150B24', accent: '#FF7543', alert: '#5D1A1D',
   alertBg: '#FFC5AF', live: '#07492C', liveBg: '#A8F5C2', map: '#EDE1F7',
   lavender: '#BBA2FF', coral: '#FF816B', turquoise: '#56EAD0', popInk: '#150B24',

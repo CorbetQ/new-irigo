@@ -21,7 +21,7 @@ export function Options() {
   const favorites = d.lines.filter((line) => d.prefs.lines.includes(line.id));
   const { value: stops } = useQuery(() => d.network && Promise.all(d.prefs.stops.map((id) => getStop(d.network!.reader, id))),
     [d.prefs.stops, d.network]);
-  return <Screen>
+  return <Screen tabs>
     <PageTitle title="Options" />
     <Section title="Mes trajets"><Card>
       <Row icon={Bookmark} title="Mes lieux" onPress={() => router.push('/places')} />

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { router } from 'expo-router';
 import { ActivityIndicator, Animated, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type TextProps } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { dockHeight } from './TabDock';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, ChevronRight, CircleAlert, Radio, Star, X, type LucideIcon } from 'lucide-react-native';
 import { useTransit } from '../data/state';
 import { lineTitle, type Departure, type Route } from '../data/network';
@@ -27,14 +28,16 @@ export function Type({ kind = 'body', muted, style, ...props }: TextProps & { ki
   return <Text {...props} style={[typography[kind], { color: muted ? colors.muted : colors.ink }, style]} />;
 }
 
-export function Screen({ children, refresh = false, details = false, footer }: { children: ReactNode; refresh?: boolean; details?: boolean; footer?: ReactNode }) {
+export function Screen({ children, refresh = false, details = false, tabs = false, satellite = false, footer }: { children: ReactNode; refresh?: boolean; details?: boolean; tabs?: boolean; satellite?: boolean; footer?: ReactNode }) {
   const colors = useColors();
   const state = useTransit();
+  const insets = useSafeAreaInsets();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={details ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']}>
       {!details ? <SatelliteSky /> : null}
       <ScrollView
-        contentContainerStyle={styles.screen}
+        contentContainerStyle={[styles.screen, satellite && { paddingHorizontal: 20, paddingTop: 0, gap: 0 },
+          (tabs || satellite) && { paddingBottom: dockHeight(insets.bottom) + 24 }]}
         contentInsetAdjustmentBehavior="never"
         keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
         refreshControl={refresh ? <RefreshControl refreshing={state.refreshing} onRefresh={state.refresh} tintColor={colors.primary} colors={[colors.primary]} /> : undefined}
@@ -117,21 +120,23 @@ export function ChipRail({ children }: { children: ReactNode }) {
     contentContainerStyle={{ gap: 8, alignItems: 'center' }}>{children}</ScrollView>;
 }
 
-export function Badge({ line, fallback, compact = false, label }: { line?: Route; fallback?: string; compact?: boolean; label?: string }) {
+export function Badge({ line, fallback, compact = false, label, size }: { size?: number; line?: Route; fallback?: string; compact?: boolean; label?: string }) {
   const name = line?.name || lineFiveDirection(fallback)?.name || fallback || '–';
   const c = badgeColors(name, line?.color, line?.textColor, compact);
   const tram = line ? line.mode === 0 : /^[ABC]$/.test(name);
   const express = /^E\d+$/i.test(name);
   const shadow = contrast(c.backgroundColor, c.color) < (compact ? 4.5 : 3);
   return <View accessible accessibilityLabel={label || `Ligne ${name}`} style={[styles.badge, tram ? styles.tramBadge : styles.busBadge,
-    compact && (tram ? styles.compactTram : styles.compactBus), { backgroundColor: c.backgroundColor }, c.outline && styles.whiteRim]}>
+    compact && (tram ? styles.compactTram : styles.compactBus), { backgroundColor: c.backgroundColor }, c.outline && styles.whiteRim,
+    size !== undefined && { minWidth: size, minHeight: size, paddingHorizontal: 3, paddingVertical: 1, borderRadius: tram ? 4 : size / 2 }]}>
     {c.outline ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.busBadge,
       compact && styles.compactOutline, styles.badgeOutline, { borderColor: c.outline }]} /> : null}
     {express ? <View style={[styles.expressBars, compact && styles.compactBars]}>
       {[1, 0, 1].map((long, index) => <View key={index} style={{ backgroundColor: c.color,
         width: compact ? (long ? 6 : 5) : (long ? 10 : 8), height: compact ? 1.4 : 2.2 }} />)}
     </View> : null}
-    <Type style={[styles.badgeText, compact && styles.compactText, shadow && styles.badgeShadow, { color: c.color }]}>
+    <Type style={[styles.badgeText, compact && styles.compactText, shadow && styles.badgeShadow,
+      size !== undefined && { fontFamily: 'NunitoBlack', fontSize: Math.round(size * (name.length > 2 ? .4 : .56)), letterSpacing: 0 }, { color: c.color }]}>
       {express ? name.slice(1) : name}
     </Type>
   </View>;

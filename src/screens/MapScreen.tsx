@@ -1,3 +1,4 @@
+import { dockHeight } from '../ui/TabDock';
 import { useMemo, useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { Bookmark, Dices, LocateFixed, MapPin, Radio, Search, SlidersHorizontal, X } from 'lucide-react-native';
@@ -86,7 +87,7 @@ export function MapScreen() {
   const selected = vehicles.find(({ id }) => id === vehicleId);
   const trace = selectedTrace && selectedTrace.id === vehicleLine && selectedTrace.direction === vehicleDirection ? selectedTrace : undefined;
   return <View style={[styles.root, { backgroundColor: c.map }]}>
-    <TransitMap fill center={center} bounds={bounds} recenter={recenter} reducedMotion={reducedMotion} stops={stops?.slice(0, 320)}
+    <TransitMap fill bottomInset={dockHeight(insets.bottom) + 5} center={center} bounds={bounds} recenter={recenter} reducedMotion={reducedMotion} stops={stops?.slice(0, 320)}
       routes={vehiclesOn && trace ? [trace] : shapes} vehicles={vehicles} position={d.position} places={places}
       onStop={stopPage} onPlace={openPlace} onPan={pan} onPin={add} onVehicle={setVehicleId} />
     {selected && !menu ? <VehicleDetails vehicle={selected} onClose={() => setVehicleId(undefined)} /> : null}

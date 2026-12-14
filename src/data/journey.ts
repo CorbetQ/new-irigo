@@ -396,6 +396,11 @@ export async function planJourney(
   return options;
 }
 
+export async function walkMinutes(db: Reader, graph: Reader, from: Point, to: Place) {
+  const link = (await walkingLinks(graph, db, { ...from, name: 'Ma position' }, false, false, to, true)).direct;
+  return link ? Math.max(1, Math.ceil(walkTime(link.meters, false) / 60)) : undefined;
+}
+
 export async function walkingTrace(db: Reader, graph: Reader, from: Place, to: Place, wheelchair: boolean, settings?: WalkingPreferences) {
   return (await walkingLinks(graph, db, from, false, wheelchair, to, true, settings)).direct?.trace;
 }

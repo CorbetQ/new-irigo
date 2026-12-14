@@ -42,7 +42,12 @@ function Navigation() {
 }
 
 export default function App() {
-  const [loaded, error] = useFonts({ MaineDisplay: require('../assets/fonts/BricolageGrotesque-ExtraBold.ttf') });
+  const [loaded, error] = useFonts({
+    MaineDisplay: require('../assets/fonts/BricolageGrotesque-ExtraBold.ttf'),
+    ArchivoBlack: require('../assets/fonts/ArchivoBlack-Regular.ttf'),
+    NunitoExtraBold: require('../assets/fonts/Nunito-ExtraBold.ttf'),
+    NunitoBlack: require('../assets/fonts/Nunito-Black.ttf'),
+  });
   if (!loaded && !error) return null;
   return <MotionProvider><TransitProvider><PlacesProvider><FollowProvider>
     <LiveBoardsProvider><Navigation /></LiveBoardsProvider>

@@ -64,7 +64,7 @@ for node in ET.parse(sys.stdin).iter("node"):
   adb shell input tap "$x" "$y"
 }
 
-screen_contains 'Chercher un itinéraire'
+screen_contains 'Trouver un trajet'
 adb exec-out screencap -p > build/android-home.png
 open_screen discover 'Choisir une commune'
 screen_contains 'Arrêt à environ' down
