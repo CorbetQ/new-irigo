@@ -2,14 +2,14 @@
   "expo": {
     "name": "Maine en route",
     "slug": "new-irigo",
-    "version": "2.5.0",
+    "version": "2.5.1",
     "scheme": "maineenroute",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
     "ios": {
       "bundleIdentifier": "io.github.corbetq.newirigo",
-      "buildNumber": "9",
+      "buildNumber": "10",
       "supportsTablet": true,
       "icon": {
         "light": "./assets/icon.png",
@@ -22,7 +22,7 @@
     },
     "android": {
       "package": "io.github.corbetq.newirigo",
-      "versionCode": 9,
+      "versionCode": 10,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/adaptive-background.png",
