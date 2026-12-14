@@ -17,7 +17,7 @@ export function OrbitText({ face = 'body', size = 17, style, ...props }: TextPro
 
 export function useGlass() {
   const c = useColors();
-  return { backgroundColor: c.dark ? '#302750E6' : '#FFFFFFAC', borderColor: c.dark ? '#FFFFFF42' : '#FFFFFFCA' };
+  return { backgroundColor: c.dark ? '#171446D9' : '#FFFFFFAC', borderColor: c.dark ? '#BEB5FF78' : '#FFFFFFCA' };
 }
 
 export function OrbButton({ icon: Icon, title, onPress, plain, dot }: {

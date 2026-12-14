@@ -7,6 +7,7 @@ import { discoveries, discoveryPlaces } from '../src/data/discovery';
 import { departureDestination } from '../src/data/destination';
 import { lineItineraries } from '../src/data/itineraries';
 import { planJourney, scan, type Place } from '../src/data/journey';
+import { lineNetwork, tramNetwork, visibleStations } from '../src/data/network-map';
 import { journeyMap } from '../src/data/journey-map';
 import { boardActivity, boardDirections, type LiveBoard } from '../src/data/live-board';
 import { connections, departures, getStop, isRail, lineTitle, matchingLines, metadata, platformServices, routes, searchStops, type Connection, type Reader } from '../src/data/network';
@@ -15,7 +16,7 @@ import descriptor from '../src/data/gtfs-realtime-schema.json';
 import { clock, localDeparture, parisDate, serviceDays } from '../src/data/time';
 import { cityBackdropFeatures, stationFeatures, stationFrame } from '../src/data/station-plan';
 import { favoritePlatforms } from '../src/data/traffic';
-import { badgeColors, contrast, routeTone } from '../src/ui/palette';
+import { badgeColors, contrast, nightColors, routeTone } from '../src/ui/palette';
 
 const feedType = Root.fromJSON(descriptor).lookupType('transit_realtime.FeedMessage');
 
@@ -372,4 +373,48 @@ test('le calcul combine un TER officiel et le réseau Irigo, avec une correspond
     const trains = await departures(db, info, [from.id], now, undefined, undefined, 6);
     assert.ok(trains.length && trains.every((train) => isRail(train.route) && !train.live && typeof train.date === 'string'));
   } finally { transit.close(); rail.close(); graph.close(); }
+});
+
+test('le fond de carte ne montre que les stations des tracés visibles, avec un seul repère par station', async () => {
+  const transit = new DatabaseSync('assets/transit.db', { readOnly: true });
+  try {
+    const db = reader(transit);
+    const lines = await routes(db);
+    const tram = await tramNetwork(db, lines);
+    assert.deepEqual(tram.routes.map(route => route.id), ['A', 'B', 'C']);
+    assert.equal(tram.stops.filter(stop => stop.name === 'Ralliement').length, 1);
+    const tramIds = new Set((await db.all<{ id: string }>(`
+      SELECT DISTINCT x.stop AS id FROM times x JOIN trips t ON t.id = x.trip JOIN routes r ON r.id = t.route
+      WHERE r.mode = 0`)).map(row => row.id));
+    assert.ok(tram.stops.every(stop => tramIds.has(stop.id)));
+
+    const nine = lines.find(line => line.id === '09')!;
+    const ways = await lineItineraries(db, nine.id);
+    const both = await lineNetwork(db, nine, ways);
+    const branch = both.stops.find(stop => stop.name === 'Hippodrome');
+    assert.ok(branch);
+    assert.ok(!tram.stops.some(stop => stop.id === branch.id));
+    assert.ok(both.routes.every(route => route.path.length > 1));
+    for (const way of ways) {
+      const direction = await lineNetwork(db, nine, [way]);
+      const ids = new Set(way.stops.map(stop => stop.id));
+      assert.ok(direction.stops.length && direction.stops.every(stop => ids.has(stop.id)));
+      assert.ok(direction.routes.length >= 1);
+    }
+    assert.deepEqual(visibleStations(both.stops, false), []);
+    assert.deepEqual(visibleStations(tram.stops, false, branch), [branch]);
+    assert.equal(visibleStations(both.stops, true, branch).filter(stop => stop.id === branch.id).length, 1);
+  } finally { transit.close(); }
+});
+
+test('la palette nuit conserve un contraste de texte au moins égal à 4,5', () => {
+  const c = nightColors;
+  for (const background of [c.surface, c.sunken, c.bg]) {
+    for (const foreground of [c.ink, c.primary, c.muted, c.live]) {
+      assert.ok(contrast(foreground, background) >= 4.5, `${foreground} sur ${background}`);
+    }
+  }
+  for (const [foreground, background] of [[c.actionInk, c.action], [c.alert, c.alertBg], [c.live, c.liveBg]]) {
+    assert.ok(contrast(foreground, background) >= 4.5);
+  }
 });

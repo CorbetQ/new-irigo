@@ -36,12 +36,14 @@ L’historique, les lieux et le récap restent sur l’appareil. Seuls les traje
 
 Le P’tit Tram indique le prochain départ sur le cadran de l’accueil. Touche le cadran pour consulter les horaires de l’arrêt. Dans « Mes lignes », touche une ligne autour du P’tit Tram pour afficher son prochain départ, puis la flèche pour ouvrir sa fiche. À bord, touche la carte de descente pour afficher la frise du trajet et les options de suivi. La réduction des animations suit le réglage de ton téléphone.
 
-[Notes de version 2.5.1](docs/notes-2.5.1.md) · [Audit de la refonte](docs/audit-refonte.md)
+La carte montre les trois lignes de tram et leurs stations par défaut. Dans **Options de la carte**, choisis une ligne ou un sens pour afficher les arrêts correspondants. Tu peux masquer les arrêts et les véhicules séparément. La recherche reste disponible pour tout le réseau.
 
-## Installer la 2.5.1
+[Notes de version 2.5.2](docs/notes-2.5.2.md) · [Audit de la refonte](docs/audit-refonte.md)
 
-- Sur Android, télécharger `Maine-en-route-v2.5.1-android.apk`. Ouvrir le fichier et autoriser son installation depuis le gestionnaire de téléchargement si Android le demande. [Téléchargements GitHub](https://github.com/CorbetQ/new-irigo/releases/tag/v2.5.1)
-- Sur un Mac Apple Silicon, décompresser `Maine-en-route-v2.5.1-ios-simulator.zip`, ouvrir le simulateur Xcode puis glisser le fichier `.app` dans le simulateur. La commande `xcrun simctl install booted "/chemin/vers/Maineenroute.app"` permet aussi de l’installer.
+## Installer la 2.5.2
+
+- Sur Android, télécharger `Maine-en-route-v2.5.2-android.apk`. Ouvrir le fichier et autoriser son installation depuis le gestionnaire de téléchargement si Android le demande. [Téléchargements GitHub](https://github.com/CorbetQ/new-irigo/releases/tag/v2.5.2)
+- Sur un Mac Apple Silicon, décompresser `Maine-en-route-v2.5.2-ios-simulator.zip`, ouvrir le simulateur Xcode puis glisser le fichier `.app` dans le simulateur. La commande `xcrun simctl install booted "/chemin/vers/Maineenroute.app"` permet aussi de l’installer.
 - Les sommes de contrôle sont dans `SHA256SUMS.txt`.
 
 Les crédits et les liens vers l’opérateur Irigo sont accessibles depuis l’onglet Options.

@@ -41,11 +41,12 @@ export function Satellite({ progress, children, size }: { progress: number; chil
       <Defs>
         <LinearGradient id={id} gradientUnits="userSpaceOnUse" x1={Math.min(center, x, fraction > .75 ? center - radius : center)}
           x2={fraction >= .25 ? center + radius : Math.max(center + 1, x)} y1={0} y2={0}>
-          <Stop offset="0" stopColor={dark ? '#92FFE0' : '#6350FF'} />
-          <Stop offset="1" stopColor={dark ? '#FF9CDB' : '#FA77B3'} />
+          <Stop offset="0" stopColor={dark ? '#29F9EE' : '#6350FF'} />
+          <Stop offset=".5" stopColor={dark ? '#9471FF' : '#AF64D9'} />
+          <Stop offset="1" stopColor={dark ? '#FF50B6' : '#FA77B3'} />
         </LinearGradient>
       </Defs>
-      <Circle cx={center} cy={center} r={radius} stroke="#FFFFFF99" fill={dark ? '#FFFFFF10' : '#FFFFFF38'} strokeWidth={size * 16 / 330} />
+      <Circle cx={center} cy={center} r={radius} stroke={dark ? '#B7BBFF85' : '#FFFFFF99'} fill={dark ? '#0E0A3C58' : '#FFFFFF38'} strokeWidth={size * 16 / 330} />
       {fraction > 0 ? <Path d={`M${center} ${center - radius} A${radius} ${radius} 0 ${fraction > .5 ? 1 : 0} 1 ${x} ${y}`}
         stroke={`url(#${id})`} fill="none" strokeLinecap="round" strokeWidth={size * 16 / 330} /> : null}
       {Array.from({ length: 12 }, (_, i) => <Circle key={i} fill="white" r={size * 5.6 / 330}

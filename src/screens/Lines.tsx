@@ -58,7 +58,7 @@ function LineOrbit({ routes }: { routes: Route[] }) {
   return <>
     <View style={[styles.orbit, { width: frame, height: frame, marginTop: compact ? 12 : 42 - overhang, marginBottom: compact ? 12 : 39 - overhang }]}>
       <Svg width={frame} height={frame} style={StyleSheet.absoluteFill}>
-        <Circle cx={frame / 2} cy={frame / 2} r={radius} fill="#FFFFFF28" stroke="#FFFFFF99" strokeWidth={size * 16 / 330} />
+        <Circle cx={frame / 2} cy={frame / 2} r={radius} fill={c.dark ? '#150C432E' : '#FFFFFF28'} stroke={c.dark ? '#B7BBFF85' : '#FFFFFF99'} strokeWidth={size * 16 / 330} />
         {Array.from({ length: 12 }, (_, i) => <Circle key={i} fill="white" r={size * 5.6 / 330}
           cx={frame / 2 + radius * Math.sin(i * Math.PI / 6)} cy={frame / 2 - radius * Math.cos(i * Math.PI / 6)} />)}
       </Svg>
@@ -171,7 +171,7 @@ export function Lines() {
 const styles = StyleSheet.create({
   orbit: { alignSelf: 'center', alignItems: 'center', justifyContent: 'center' },
   satellite: { position: 'absolute', justifyContent: 'center', alignItems: 'center', borderRadius: 60, gap: 4, padding: 5,
-    borderWidth: 1.5, borderColor: '#FFFFFFA8' },
+    borderWidth: 1.5 },
   segment: { flex: 1, minHeight: 39, paddingVertical: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 28 },
   sections: { gap: 20, marginTop: 20 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },

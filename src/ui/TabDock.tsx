@@ -46,7 +46,7 @@ export function TabDock({ items, active, onPress, onLongPress }: {
   if (hidden) return null;
   const narrow = width - insets.left - insets.right < 310 || fontScale > 1.35;
   return <View style={[styles.dock, orb.glass, glass, { bottom: dockHeight(insets.bottom) - 65,
-    left: insets.left + 15, right: insets.right + 15, backgroundColor: c.dark ? '#302750F7' : '#FFFFFFE8' }]}>
+    left: insets.left + 15, right: insets.right + 15, backgroundColor: c.dark ? '#15113BF2' : '#FFFFFFE8' }]}>
     {items.map((item, index) => <DockItem key={item.id} item={item} selected={index === active} narrow={narrow}
       onPress={() => onPress(item.id)} onLongPress={() => onLongPress(item.id)} />)}
   </View>;

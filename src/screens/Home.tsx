@@ -6,7 +6,8 @@ import { router } from 'expo-router';
 import { Bell, ChevronDown, Footprints, ArrowUpRight, Dices, LocateFixed, MapPin, Play, Search, Star, Bookmark, RadioTower, TramFront, Trees } from 'lucide-react-native';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useMemo, useState } from 'react';
-import { angers, around, departures, getStop, groupStops, hasDate, lineTitle, meters, shapePoints, variants, type Stop } from '../data/network';
+import { angers, around, departures, getStop, groupStops, hasDate, lineTitle, meters, type Stop } from '../data/network';
+import { tramNetwork } from '../data/network-map';
 import { isFresh, liveVehicles, noticeState } from '../data/realtime';
 import { useTransit } from '../data/state';
 import { useFollow } from '../data/follow-state';
@@ -61,17 +62,12 @@ export function Home() {
     });
   }, [d.network, nearby, d.now, d.live.trip, pinned?.id]);
   const list = board?.area === area && board.pinned === pinned?.id ? board.list : undefined;
-  const { value: tram } = useQuery(() => {
-    const network = d.network;
-    if (!network) return;
-    return Promise.all(d.lines.filter((line) => line.mode === 0).map(async (line) => {
-      const current = (await variants(network.reader, line.id))[0];
-      return { id: line.id, color: `#${line.color || '17634B'}`, path: await shapePoints(network.reader, current?.shape ?? null) };
-    }));
-  }, [d.network, d.lines]);
+  const { value: tram } = useQuery(() => d.network && tramNetwork(d.network.reader, d.lines), [d.network, d.lines]);
   const liveTraffic = isFresh(d.live.alert, 'alert', d.now);
   const changes = d.notices.filter((notice) => noticeState(notice, d.now) === 'active').length;
-  const vehicles = useMemo(() => liveVehicles(d.live.vehicle, d.now).filter((vehicle) => meters(center, vehicle) < 2300), [d.live.vehicle, d.now, center.lat, center.lon]);
+  const vehicles = useMemo(() => liveVehicles(d.live.vehicle, d.now).filter(vehicle =>
+    tram?.routes.some(route => route.id === vehicle.route) && meters(center, vehicle) < 2300),
+    [d.live.vehicle, d.now, tram, center.lat, center.lon]);
   const favoriteRoutes = d.lines.filter((line) => d.prefs.lines.includes(line.id));
   const today = compactDate(parisDate(d.now));
   const scheduleValid = d.network && (hasDate(d.network.info, today) ||
@@ -142,7 +138,7 @@ export function Home() {
           </OrbitText>
           {minutes ? <OrbitText face="display" size={size / 15}>{minutes === 1 ? 'minute' : 'minutes'}</OrbitText> : null}
         </Satellite>
-      </Pressable> : <BounceIn identity="home" reduced={reduced} style={[styles.hero, { backgroundColor: c.dark ? '#2E2043' : '#F0E7F7' }]}>
+      </Pressable> : <BounceIn identity="home" reduced={reduced} style={[styles.hero, { backgroundColor: c.dark ? c.surface : '#F0E7F7' }]}>
         <CityBackdrop features={backdrop} />
         <View style={styles.header}>
           <Type kind="title" accessibilityRole="header" style={styles.flex}>On va où ?</Type>
@@ -219,8 +215,8 @@ export function Home() {
       </Section>
 
       <Section title="La carte du réseau" action={<IconButton title="Ouvrir la carte du réseau" icon={ArrowUpRight} onPress={() => router.navigate('/map')} />}>
-        <TransitMap center={center} reducedMotion={reduced} stops={nearby?.slice(0, 100)} routes={tram} vehicles={vehicles} position={d.position} onStop={stopPage} />
-        {vehicles.length ? <Type kind="small" muted>Les points orange indiquent des véhicules en temps réel.</Type> : null}
+        <TransitMap center={center} reducedMotion={reduced} networkOverview stops={tram?.stops} routes={tram?.routes} vehicles={vehicles} position={d.position} onStop={stopPage} />
+        {vehicles.length ? <Type kind="small" muted>Les points orange indiquent les trams en temps réel.</Type> : null}
       </Section>
     </View>
   </Screen>;

@@ -1,4 +1,5 @@
 import { useColorScheme } from 'react-native';
+import { nightColors as dark } from './palette';
 import { useThemeMode } from '../data/state';
 
 const light = {
@@ -8,14 +9,6 @@ const light = {
   alertBg: '#FFC5AF', live: '#07492C', liveBg: '#A8F5C2', map: '#EDE1F7',
   lavender: '#BBA2FF', coral: '#FF816B', turquoise: '#56EAD0', popInk: '#150B24',
 };
-const dark: typeof light = {
-  dark: true, bg: '#110F1F', surface: '#201D34', sunken: '#302B49', ink: '#FFFCF6', muted: '#D9D4F5',
-  border: '#413B5B', primary: '#DDD4FF', hero: '#241039',
-  action: '#AFACFF', actionInk: '#191031', lime: '#DDFF49', limeInk: '#150B24', accent: '#FF7543', alert: '#FFDAD0',
-  alertBg: '#622E44', live: '#D5FFD9', liveBg: '#235140', map: '#322045',
-  lavender: '#BBA2FF', coral: '#FF816B', turquoise: '#56EAD0', popInk: '#150B24',
-};
-
 export function useColors() {
   const scheme = useColorScheme();
   const mode = useThemeMode();

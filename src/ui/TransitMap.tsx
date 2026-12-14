@@ -18,10 +18,10 @@ const emptyStyle = (color: string): StyleSpecification => ({
 });
 
 export function TransitMap({
-  center, zoom = 13, height = 265, fill = false, bottomInset = 0, stops = [], routes = [], vehicles = [], places = [], position,
+  center, zoom = 13, height = 265, fill = false, bottomInset = 0, networkOverview = false, focusedStopId, stops = [], routes = [], vehicles = [], places = [], position,
   frame, bounds, journeyEnds, recenter = 0, reducedMotion = false, onStop, onPlace, onPan, onPin, onVehicle, offlineStyle, maxZoom = 19,
 }: {
-  center: Point; zoom?: number; height?: number; fill?: boolean; bottomInset?: number; stops?: Stop[]; routes?: MapLine[]; vehicles?: Vehicle[];
+  center: Point; zoom?: number; height?: number; fill?: boolean; bottomInset?: number; networkOverview?: boolean; focusedStopId?: string; stops?: Stop[]; routes?: MapLine[]; vehicles?: Vehicle[];
   frame?: Frame; recenter?: number; reducedMotion?: boolean; position?: Point; places?: MapPlace[];
   bounds?: [number, number, number, number]; journeyEnds?: [Point, Point];
   offlineStyle?: string; maxZoom?: number;
@@ -37,10 +37,10 @@ export function TransitMap({
   const baseStyle = useMemo(() => emptyStyle(c.map), [c.map]);
   const stopFeatures = useMemo<FeatureCollection<GeoPoint>>(() => ({
     type: 'FeatureCollection', features: stops.map((stop) => ({
-      type: 'Feature', id: stop.id, properties: { id: stop.id, name: stop.name },
+      type: 'Feature', id: stop.id, properties: { id: stop.id, name: stop.name, focused: stop.id === focusedStopId },
       geometry: { type: 'Point', coordinates: [stop.lon, stop.lat] },
     })),
-  }), [stops]);
+  }), [stops, focusedStopId]);
   const routeFeatures = useMemo<FeatureCollection<LineString>>(() => ({
     type: 'FeatureCollection', features: routes.filter((line) => line.path.length >= 2).map((line) => ({
       type: 'Feature', id: line.id, properties: { color: line.color, width: line.width ?? stroke.route, opacity: line.opacity ?? .96, dashed: !!line.dashed },
@@ -109,10 +109,15 @@ export function TransitMap({
         const id = event.nativeEvent.features[0]?.properties?.id;
         if (typeof id === 'string') onStop(id);
       } : undefined}>
-        <Layer id="stop-points" type="circle" paint={{
+        <Layer id="stop-points" type="circle" minzoom={networkOverview ? 12 : 0} paint={networkOverview ? {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 1.8, 15, 4, 17, 6],
+          'circle-color': c.surface, 'circle-stroke-color': c.primary, 'circle-stroke-width': 1.8,
+        } : {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 2.5, 15, 5, 17, 7],
           'circle-color': c.surface, 'circle-stroke-color': c.primary, 'circle-stroke-width': 2.8,
         }} />
+        <Layer id="focused-stop" type="circle" filter={['==', ['get', 'focused'], true]}
+          paint={{ 'circle-radius': 9, 'circle-color': c.action, 'circle-stroke-color': c.actionInk, 'circle-stroke-width': 3 }} />
       </GeoJSONSource>
       <GeoJSONSource id="network-vehicles" data={vehicleFeatures} onPress={onVehicle ? (event) => {
         const id = event.nativeEvent.features[0]?.properties?.id;

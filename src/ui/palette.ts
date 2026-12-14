@@ -1,5 +1,13 @@
 import { category, schoolLines } from '../data/gtfs';
 
+export const nightColors = {
+  dark: true, bg: '#0B0B28', surface: '#171741', sunken: '#292462', ink: '#FFFFFF', muted: '#D5D4FF',
+  border: '#565096', primary: '#86F2FF', hero: '#251452',
+  action: '#59F4E2', actionInk: '#101038', lime: '#E1FF45', limeInk: '#110C32', accent: '#FF8A51', alert: '#FFE6EE',
+  alertBg: '#731747', live: '#78FFCF', liveBg: '#074943', map: '#101438',
+  lavender: '#AD98FF', coral: '#FF708C', turquoise: '#46FFE1', popInk: '#110C32',
+};
+
 const defaultRoute = '6E40F4';
 const darkText = '#150B24';
 const lightText = '#FFFAEF';
@@ -57,7 +65,7 @@ export function routeTone(value?: string | null, dark = false) {
   const ink = inkOn(fill, '#FFFFFF', '#000000');
   return {
     fill, ink,
-    soft: dark ? mix(vivid, channels(darkText.slice(1)), .77) : mix(vivid, channels(lightText.slice(1)), .78),
+    soft: dark ? mix(vivid, channels(nightColors.bg.slice(1)), .67) : mix(vivid, channels(lightText.slice(1)), .78),
     rail: dark ? fill : mix(vivid, channels(darkText.slice(1)), .26),
   };
 }

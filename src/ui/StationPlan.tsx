@@ -16,8 +16,8 @@ const light = {
   path: '#9977A6', rail: '#704264', railInset: '#FCE1D8', platform: '#BAA0D1', crossing: '#694F75',
 };
 const dark: typeof light = {
-  paper: '#3A2D45', block: '#4F3A5D', park: '#3E5347', water: '#31556E', street: '#5E496A', edge: '#8E779D',
-  path: '#BEA6D3', rail: '#F7AB98', railInset: '#563C52', platform: '#A784CA', crossing: '#E5CDE9',
+  paper: '#111336', block: '#282559', park: '#114B48', water: '#114C8F', street: '#413D7B', edge: '#867FD0',
+  path: '#B3C9FF', rail: '#FF9BBE', railInset: '#461A50', platform: '#9B83FF', crossing: '#F1EEFF',
 };
 
 function segment(point: Pixel, start: Pixel, end: Pixel) {
